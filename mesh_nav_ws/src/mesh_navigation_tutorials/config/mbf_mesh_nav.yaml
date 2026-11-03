@@ -93,7 +93,7 @@ move_base_flex:
 
     planner_patience: 10.0       # 单次全局规划的超时 [s]，超时后按 max_retries 重试。
     planner_max_retries: 10       # 规划失败重试次数。
-    project_path_onto_mesh: false  # 是否把路径投影回网格。false：直接用规划器输出。
+    # project_path_onto_mesh: false  # 是否把路径投影回网格。false：直接用规划器输出。
 
     planner_frequency: 2.0        # PB 检查旧路是否可通行的频率 [Hz]；可通行不换路，0 只规划一次。
     path_check_step: 0.025        # 路线检查采样间距 [m]，同时检查路径点之间的线段。
