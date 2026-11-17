@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  单点网格导航子树。决策树负责选模式，这棵树只负责走到给定目标。
+
+  决策树里这样接，不使用 __shared_blackboard，避免 cruise/pursuit 的目标键互相覆盖：
+
+    <SubTree ID="NavigateToPose"
+             goal="{cruise_goal}"
+             path="{goal_path}"
+             planner_id="mesh_planner"
+             controller_id="{current_controller}"
+             stop_distance="0.1"
+             goal_tolerance="0.05"/>
+
+  追击把 goal 换成 {target_goal}、stop_distance 换成 2.6；
+  补给换成 {supply_goal}；人工覆盖换成 {goal_pose_override}、stop_distance 0.01。
+  原来的 PipelineSequence、50 Hz ComputePathToPose 和 KeepRunningUntilFailure 由这棵子树替换。
+
+  返回约定（写反会让车还没动就被判定到达）：
+    GoalUnchanged          目标未变时 RUNNING，变化超过 goal_tolerance 时 FAILURE
+    MonitorRemainingPath   剩余路线 FREE、或还在等本条路径的第一次反馈时 RUNNING；
+                           LETHAL / OUTSIDE / UNKNOWN / 反馈超时为 FAILURE。不要在畅通时返回 SUCCESS
+    FollowMeshPath         执行中 RUNNING，到达 SUCCESS，控制器失败 FAILURE
+    Parallel               只有 Follow 的 SUCCESS 代表到点；任一 FAILURE 会 halt 其余子节点
+    WaitRetry              {retry_delay} 为 0 时立即 SUCCESS；不可恢复错误立即 FAILURE
+-->
+<root BTCPP_format="3" main_tree_to_execute="NavigateToPose">
+    <BehaviorTree ID="NavigateToPose">
+        <Sequence name="NavigateToPose">
+            <ValidateGoal goal="{goal}" error="{nav_error}"/>
+
+            <RetryRecoverable error="{nav_error}" patience_s="{patience_s}" retry_period_s="{retry_period_s}" retry_delay="{retry_delay}">
+                <Sequence name="PlanThenFollow">
+                    <ComputeMeshPath goal="{goal}" path="{raw_path}" planner_id="{planner_id}" error="{nav_error}"/>
+                    <TruncatePath input_path="{raw_path}" output_path="{path}" distance="{stop_distance}"/>
+                    <Parallel success_threshold="1" failure_threshold="1">
+                        <GoalUnchanged goal="{goal}" goal_tolerance="{goal_tolerance}" error="{nav_error}"/>
+                        <MonitorRemainingPath path="{path}" check_hz="{check_hz}" error="{nav_error}"/>
+                        <FollowMeshPath path="{path}" controller_id="{controller_id}" error="{nav_error}"/>
+                    </Parallel>
+                </Sequence>
+
+                <Sequence name="StopBeforeRetry">
+                    <StopAndDrain error="{nav_error}"/>
+                    <WaitRetry seconds="{retry_delay}" error="{nav_error}"/>
+                </Sequence>
+            </RetryRecoverable>
+        </Sequence>
+    </BehaviorTree>
+
+    <TreeNodesModel>
+        <Action ID="ValidateGoal">
+            <input_port name="goal">要校验的目标</input_port>
+            <output_port name="error">失败原因，写入 {nav_error}</output_port>
+        </Action>
+        <Action ID="ComputeMeshPath">
+            <input_port name="goal">规划目标</input_port>
+            <input_port name="planner_id">MBF 规划器实例名，mesh_planner</input_port>
+            <output_port name="path">GetPath 得到的完整路径</output_port>
+            <output_port name="error">失败原因</output_port>
+        </Action>
+        <Action ID="TruncatePath">
+            <input_port name="distance">在终点前截掉的距离，米；0 表示走到目标</input_port>
+            <input_port name="input_path">原始路径</input_port>
+            <output_port name="output_path">实际交给控制器的路径</output_port>
+        </Action>
+        <Condition ID="GoalUnchanged">
+            <input_port name="goal">当前任务目标</input_port>
+            <input_port name="goal_tolerance">目标位移小于该值时不重规划，米</input_port>
+            <output_port name="error">目标变化时写 goal_changed</output_port>
+        </Condition>
+        <Action ID="MonitorRemainingPath">
+            <input_port name="path">正在执行的路径</input_port>
+            <input_port name="check_hz">剩余路线检查频率，对应 planner_frequency</input_port>
+            <output_port name="error">受阻或检查失败的原因</output_port>
+        </Action>
+        <Action ID="FollowMeshPath">
+            <input_port name="path">交给 ExePath 的路径</input_port>
+            <input_port name="controller_id">MBF 控制器实例名，mesh_controller</input_port>
+            <output_port name="error">控制器失败原因</output_port>
+        </Action>
+        <Action ID="StopAndDrain">
+            <input_port name="error">沿用 {nav_error}，取消结果不能覆盖它</input_port>
+        </Action>
+        <Action ID="WaitRetry">
+            <input_port name="seconds">{retry_delay}，秒</input_port>
+            <input_port name="error">不可恢复错误时直接失败</input_port>
+        </Action>
+        <Control ID="RetryRecoverable">
+            <input_port name="error">本轮失败原因</input_port>
+            <input_port name="patience_s">从受阻开始允许停车重规划的时间，秒</input_port>
+            <input_port name="retry_period_s">暂时无路后的重试间隔，秒</input_port>
+            <output_port name="retry_delay">本次恢复要等待的时间，首次受阻为 0</output_port>
+        </Control>
+    </TreeNodesModel>
+</root>

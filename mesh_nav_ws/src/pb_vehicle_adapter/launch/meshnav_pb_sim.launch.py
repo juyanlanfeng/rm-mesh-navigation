@@ -154,7 +154,7 @@ def _create_nodes(context):
         ],
     )
     coordinator = Node(
-        package="pb_vehicle_adapter", executable="meshnav_navigator", name="meshnav_navigator",
+        package="meshnav_bringup", executable="meshnav_navigator", name="meshnav_navigator",
         output="screen", parameters=[interfaces_file, navigator, {"use_sim_time": False}],
     )
     velocity = Node(

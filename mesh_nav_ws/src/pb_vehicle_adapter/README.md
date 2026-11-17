@@ -7,7 +7,8 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `pb_vehicle_adapter/meshnav_navigator.py` | 接收目标，调用 MBF 规划、执行、检查剩余路线并按需重规划 |
+| `src/meshnav_navigator.cpp` | C++ 协调器：接收目标，调用 MBF 规划、执行、检查剩余路线并按需重规划 |
+| `pb_vehicle_adapter/meshnav_navigator.py` | 原 Python 实现，保留作迁移对照和回归测试；启动入口使用 C++ |
 | `pb_vehicle_adapter/cmd_vel_adapter.py` | 单路 `TwistStamped → Twist`、坐标系名称检查、指令超时清零 |
 | `config/interfaces.yaml` | 集中配置话题、action/service、车体坐标系和时间参数 |
 | `launch/meshnav_real.launch.py` | 启动上述节点；提供导航参数文件时同时启动 MBF |
@@ -63,11 +64,13 @@
 
 ## 启动
 
+本包使用 `ament_cmake` 构建 C++ 协调器，通过 `ament_cmake_python` 安装原有
+Python 速度适配器。协调器的节点名、可执行程序名、参数和通信接口保持不变。
 构建本包（其 ROS 和 MBF 消息依赖需要已安装或构建）：
 
 ```bash
 source /opt/ros/humble/setup.bash
-cd /home/rainple/nav_test/mesh_nav_ws
+cd /home/rainple/nav_test_fix/mesh_nav_ws
 colcon build --packages-select pb_vehicle_adapter --symlink-install --parallel-workers 1
 source install/setup.bash
 ```
