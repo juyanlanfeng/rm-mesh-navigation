@@ -2,23 +2,21 @@
 
 #include "behaviortree_cpp_v3/action_node.h"
 
-namespace meshnav_behavior_trees
-{
+namespace meshnav_behavior_trees {
 
-class WaitRetry : public BT::StatefulActionNode
-{
+class WaitRetry : public BT::StatefulActionNode {
 public:
-  WaitRetry(const std::string & name, const BT::NodeConfiguration & config);
+    WaitRetry(const std::string & name, const BT::NodeConfiguration & config);
 
-  static BT::PortsList providedPorts();
+    static BT::PortsList providedPorts();
 
-  BT::NodeStatus onStart() override;
-  BT::NodeStatus onRunning() override;
-  void onHalted() override;
+    BT::NodeStatus onStart() override;
+    BT::NodeStatus onRunning() override;
+    void onHalted() override;
 
 private:
-  double seconds_{0.0};
-  double started_{0.0};
+    double seconds_{0.0};
+    double started_{0.0};
 };
 
 }  // namespace meshnav_behavior_trees

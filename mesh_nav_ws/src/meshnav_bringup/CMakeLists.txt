@@ -17,6 +17,8 @@ find_package(rclcpp_action REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 set(dependencies
   ament_index_cpp
   behaviortree_cpp_v3
@@ -30,7 +32,9 @@ set(dependencies
 )
 
 add_library(meshnav_runtime SHARED src/mbf_gateway.cpp)
-target_include_directories(meshnav_runtime PUBLIC include)
+target_include_directories(meshnav_runtime PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
 target_compile_features(meshnav_runtime PUBLIC cxx_std_17)
 ament_target_dependencies(meshnav_runtime ${dependencies})
 target_link_libraries(meshnav_runtime nlohmann_json::nlohmann_json)

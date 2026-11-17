@@ -3,6 +3,7 @@
         {
             "name": "Linux",
             "includePath": [
+                "${workspaceFolder}/mesh_nav_ws/src/meshnav_bringup/include",
                 "${workspaceFolder}/mesh_nav_ws/src/mesh_navigation/mesh_layers/include",
                 "${workspaceFolder}/mesh_nav_ws/src/mesh_navigation/mesh_map/include",
                 "${workspaceFolder}/mesh_nav_ws/install/lvr2/include",

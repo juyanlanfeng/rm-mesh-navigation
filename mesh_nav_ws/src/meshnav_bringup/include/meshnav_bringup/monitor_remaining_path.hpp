@@ -2,19 +2,17 @@
 
 #include "behaviortree_cpp_v3/action_node.h"
 
-namespace meshnav_behavior_trees
-{
+namespace meshnav_behavior_trees {
 
-class MonitorRemainingPath : public BT::StatefulActionNode
-{
+class MonitorRemainingPath : public BT::StatefulActionNode {
 public:
-  MonitorRemainingPath(const std::string & name, const BT::NodeConfiguration & config);
+    MonitorRemainingPath(const std::string & name, const BT::NodeConfiguration & config);
 
-  static BT::PortsList providedPorts();
+    static BT::PortsList providedPorts();
 
-  BT::NodeStatus onStart() override;
-  BT::NodeStatus onRunning() override;
-  void onHalted() override;
+    BT::NodeStatus onStart() override;
+    BT::NodeStatus onRunning() override;
+    void onHalted() override;
 };
 
 }  // namespace meshnav_behavior_trees
