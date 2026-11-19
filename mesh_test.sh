@@ -119,7 +119,7 @@ fi
 echo "== 8/8 PCL + MeshNav（map->odom 已就绪）"
 launch_term "$NAV_WS" pcl pcl_obstacle_point_subtraction pcl_obstacle_point_subtraction.launch.py
 sleep 3
-launch_term "$NAV_WS" MeshNav meshnav_bringup meshnav_real.launch.py "start_rviz:=$START_RVIZ"
+launch_term "$NAV_WS" MeshNav meshnav_bringup meshnav_navigator.launch.py "start_rviz:=$START_RVIZ"
 
 echo "启动顺序已执行完成。"
 echo "PCL 加载 1.2M 背景后才会出 /dynamic_obstacles；以 'Loaded background' 为准。"
