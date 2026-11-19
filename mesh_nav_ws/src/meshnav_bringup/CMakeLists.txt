@@ -12,6 +12,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(mbf_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(nlohmann_json REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -63,17 +64,20 @@ set_target_properties(meshnav_navigator PROPERTIES
   BUILD_RPATH "$ORIGIN"
 )
 
-install(TARGETS meshnav_navigator meshnav_runtime meshnav_bt_nodes
+add_executable(cmd_vel_adapter src/cmd_vel_publisher.cpp)
+target_compile_features(cmd_vel_adapter PRIVATE cxx_std_17)
+ament_target_dependencies(cmd_vel_adapter geometry_msgs rcl_interfaces rclcpp)
+
+install(TARGETS meshnav_navigator cmd_vel_adapter meshnav_runtime meshnav_bt_nodes
   DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY launch param DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch config rviz DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
-  ament_add_pytest_test(navigator_bt_port
-    ${CMAKE_CURRENT_SOURCE_DIR}/../pb_vehicle_adapter/test/test_navigator_port.py
+  ament_add_pytest_test(real_navigation test
     TIMEOUT 300
-    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/../pb_vehicle_adapter
-    ENV NAVIGATOR_CPP_EXECUTABLE=$<TARGET_FILE:meshnav_navigator> ROS_LOCALHOST_ONLY=1)
+    ENV NAVIGATOR_CPP_EXECUTABLE=$<TARGET_FILE:meshnav_navigator>
+        ROS_LOCALHOST_ONLY=1)
 endif()
 
 ament_package()

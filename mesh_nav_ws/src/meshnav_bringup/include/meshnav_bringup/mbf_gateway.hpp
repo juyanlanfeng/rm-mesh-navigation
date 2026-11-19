@@ -92,7 +92,6 @@ private:
     void new_goal(const Pose & pose);
     void begin_replan(std::uint8_t state, std::uint32_t segment);
     bool busy() const;
-    bool fresh_pose() const;
     void cancel_plan_handle(const PlanHandle::SharedPtr & handle);
     void cancel_exec_handle(const ExecHandle::SharedPtr & handle);
     void remember_plan(PlanState state, std::string error);
@@ -123,7 +122,7 @@ private:
     std::optional<Pose> current_pose_;
     Pose planned_goal_;
     bool has_planned_goal_{false};
-    double pose_received_{0.0};
+    double pose_deadline_{0.0};
     double last_plan_ros_{0.0};
     double last_plan_cost_{0.0};
     double request_started_{0.0};

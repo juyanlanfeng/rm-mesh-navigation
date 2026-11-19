@@ -26,7 +26,7 @@ obstacle_sub:
     # 背景差分后变换回 base_frame 的障碍点云，保留原始采样时间。
 
     # --- 固定背景与差分 ---
-    pcd_file_path: '/home/rm/nav_test_fix/mesh_nav_ws/maps/PCD/map_with_ground.pcd'
+    pcd_file_path: 'maps/PCD/map_with_ground.pcd'
     # 实车静态背景 PCD；与 registration、NavMesh 使用同一张 map_with_ground 地图。
 
     distance_threshold: 0.08

@@ -79,10 +79,6 @@ bool MbfGateway::actions_idle() const {
     return !busy();
 }
 
-bool MbfGateway::fresh_pose() const {
-    return current_pose_ && monotonic() - pose_received_ <= pose_timeout_;
-}
-
 bool MbfGateway::ensure_target() {
     if (target_) {
         return true;
@@ -92,6 +88,10 @@ bool MbfGateway::ensure_target() {
         return false;
     }
     target_ = std::exchange(queued_target_, std::nullopt);
+    // 旧请求已结束。旧树在结束前可能还没消费完它们的结果。
+    plan_report_.reset();
+    exec_report_.reset();
+    check_report_ = CheckReport::none;
     plan_count_ = 0;
     active_path_.reset();
     current_pose_.reset();
@@ -371,7 +371,7 @@ MbfGateway::ExecState MbfGateway::start_execution(const Path & path) {
         ExecHandle::SharedPtr, const std::shared_ptr<const ExePath::Feedback> feedback) {
             if (epoch == epoch_ && sequence == sequence_) {
                 current_pose_ = feedback->current_pose;
-                pose_received_ = monotonic();
+                pose_deadline_ = monotonic() + pose_timeout_;
             }
         };
     options.goal_response_callback = [this, epoch, sequence](ExecHandle::SharedPtr handle) {
@@ -388,6 +388,9 @@ MbfGateway::ExecState MbfGateway::start_execution(const Path & path) {
                 return;
             }
             executions_[sequence] = handle;
+            if (current && !current_pose_) {
+                pose_deadline_ = monotonic() + pose_timeout_;
+            }
             if (!current) {
                 if (sequence == exec_sequence_) {
                     exec_open_ = false;
@@ -455,20 +458,23 @@ MbfGateway::CheckState MbfGateway::poll_route(const Path & path, std::string & e
         error = check_error_;
         return CheckState::failed;
     }
-    if (check_busy_ || !active_path_ || planner_frequency_ == 0.0) {
+    if (check_busy_ || !active_path_ || pending_sends_ > 0 || planner_frequency_ == 0.0) {
         return CheckState::running;
     }
     const double now = node_->now().seconds();
     if (now - last_plan_ros_ < 1.0 / planner_frequency_) {
         return CheckState::running;
     }
-    if (!fresh_pose()) {
+    if (monotonic() > pose_deadline_) {
         check_error_ = "pose_timeout";
         check_report_ = CheckReport::failed;
         stop("failed", {{"message", "No fresh controller pose for route check"}});
         error = check_error_;
         check_report_ = CheckReport::none;
         return CheckState::failed;
+    }
+    if (!current_pose_) {
+        return CheckState::running;
     }
     if (!path_checker_->service_is_ready()) {
         check_error_ = "check_failed";

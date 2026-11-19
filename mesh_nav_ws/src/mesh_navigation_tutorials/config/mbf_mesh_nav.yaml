@@ -28,7 +28,7 @@
 #       - MeshMap / HDF5 格式实现变化
 #    操作：备份或删除 mesh_map.mesh_working_file 指向的 HDF5 文件，然后重启导航；
 #    首次启动会从 mesh_map.mesh_file 指向的 PLY 重算。
-#       ros2 launch pb_vehicle_adapter meshnav_pb_sim.launch.py
+#       ros2 launch meshnav_bringup meshnav_real.launch.py
 #       ros2 service call /move_base_flex/save_map std_srvs/srv/Trigger "{}"
 #
 # 【footprint 只通过膨胀层进入规划】MeshNav 没有"车体"这个概念，它把车近似成一个
@@ -46,9 +46,9 @@ meshnav_launch:
   ros__parameters:
     map_name: 'map_with_ground'       # RMCL 地图名；对应 maps/<名称>.ply。
     start_rviz: 'True'               # 是否打开导航 RViz。
-    meshnav_rviz_config: 'pb_meshnav.rviz'  # PB 导航 RViz 配置文件，位于 pb_vehicle_adapter/rviz。
+    meshnav_rviz_config: 'meshnav_real.rviz'  # 实车视图，位于 meshnav_bringup/rviz。
 
-# PB 目标协调节点：周期检查剩余路线，只有旧路不可通行时才重规划。
+# 行为树导航协调节点：周期检查剩余路线，只有旧路不可通行时才重规划。
 meshnav_navigator:
   ros__parameters:
     goal_topic: '/rviz/goal_pose'       # RViz Mesh Goal 发布的目标位姿。
@@ -95,7 +95,7 @@ move_base_flex:
     planner_max_retries: 10       # 规划失败重试次数。
     # project_path_onto_mesh: false  # 是否把路径投影回网格。false：直接用规划器输出。
 
-    planner_frequency: 2.0        # PB 检查旧路是否可通行的频率 [Hz]；可通行不换路，0 只规划一次。
+    planner_frequency: 2.0        # 协调器检查旧路是否可通行的频率 [Hz]；可通行不换路，0 只规划一次。
     path_check_step: 0.025        # 路线检查采样间距 [m]，同时检查路径点之间的线段。
     path_check_max_distance: 0.4  # 检查点到网格表面的最大投影距离 [m]，不是障碍安全间距。
                                  # 使用首个规划器的 cost_limit；车体余量由膨胀层提供。
@@ -125,11 +125,11 @@ move_base_flex:
       global_frame: 'map'
       #   ↑ 网格、路径、代价使用的坐标系；必须与 move_base_flex.global_frame 一致。
       # ---- 输入与缓存 -------------------------------------------------------
-      mesh_file: '/home/rm/nav_test_fix/mesh_nav_ws/maps/ply/map_with_ground.ply'
+      mesh_file: 'maps/ply/map_with_ground.ply'
       #   ↑ 可通行曲面（三角形网格）的输入路径；通用教程入口可传 mesh_map_path 覆盖。
       mesh_part: '/'
       #   ↑ 在 HDF5/PLY 里的根部分组名。PLY 用 '/' 表示根。
-      mesh_working_file: '/home/rm/nav_test_fix/mesh_nav_ws/cache/mesh_nav.h5'
+      mesh_working_file: 'cache/mesh_nav.h5'
       #   ↑ 工作缓存：网格 + 各层算出来的逐顶点/逐边代价。通用教程入口可传
       #     mesh_map_working_path 覆盖。它只是缓存，不是源地图；
       #     参数或 PLY 一变就必须重算（见文件头《缓存失效规则》）。

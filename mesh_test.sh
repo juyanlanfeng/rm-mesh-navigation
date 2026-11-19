@@ -2,8 +2,9 @@
 # MeshNav 实车一键启动：传感器/LIO/重定位/TF/点云 + PCL + MeshNav
 #
 # 用法：
-#   ./mesh_test.sh                    # 不启动 RViz
-#   START_RVIZ=true ./mesh_test.sh    # 在机器人上启动 RViz
+#   ./mesh_test.sh                     # 默认在机器人上启动 RViz
+#   START_RVIZ=false ./mesh_test.sh    # 关闭导航 RViz
+#   SENSOR_WS=../26_Sentry ./mesh_test.sh  # 相对路径从本脚本所在目录算起
 #
 # 顺序：
 #   1 Livox 驱动
@@ -16,21 +17,21 @@
 #   8 MeshNav（等 registration 进入 TRACKING 后再启动）
 #
 # 注意：
-# - 传感器/LIO/UART/TF 来自 /home/rm/26_Sentry。
-# - registration/PCL/MeshNav 来自 /home/rm/nav_test_fix/mesh_nav_ws。
+# - 传感器/LIO/UART/TF 默认来自仓库旁的 26_Sentry。
+# - registration/PCL/MeshNav 默认来自仓库内的 mesh_nav_ws。地图和缓存相对该工作空间。
 # - PCL 首次加载 1,216,145 点背景并建树需要一点时间；
 #   以日志 "Loaded background point cloud" 为准，之后再看 /dynamic_obstacles。
 # - 每个终端都 source 各自工作空间的 install/setup.bash，不能混用。
 
-set -u
+set -eu
 
-SENSOR_WS=/home/rm/26_Sentry
-NAV_WS=/home/rm/nav_test_fix/mesh_nav_ws
-ROS_SETUP=/opt/ros/humble/setup.bash
-START_RVIZ="${START_RVIZ:-false}"
-export START_RVIZ
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+SENSOR_WS="$(realpath -m -- "${SENSOR_WS:-../26_Sentry}")"
+NAV_WS="$(realpath -m -- "${NAV_WS:-mesh_nav_ws}")"
+ROS_SETUP="$(realpath -m -- "${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}")"
+START_RVIZ="${START_RVIZ:-true}"
 
-for f in "$SENSOR_WS/install/setup.bash" "$NAV_WS/install/setup.bash"; do
+for f in "$ROS_SETUP" "$SENSOR_WS/install/setup.bash" "$NAV_WS/install/setup.bash"; do
   if [ ! -f "$f" ]; then
     echo "缺少 $f，请先完成对应工作空间的构建。"
     exit 1
@@ -42,52 +43,40 @@ if ! command -v gnome-terminal >/dev/null 2>&1; then
   exit 1
 fi
 
-# 26_Sentry 工作空间终端
-sensor_term() {
-  local title="$1"
-  local cmd="$2"
-  gnome-terminal --title="$title" -- bash -c "
-    cd '$SENSOR_WS'
-    source '$ROS_SETUP'
-    source '$SENSOR_WS/install/setup.bash'
-    $cmd
-    exec bash"
-}
-
-# mesh_nav_ws 工作空间终端
-nav_term() {
-  local title="$1"
-  local cmd="$2"
-  gnome-terminal --title="$title" -- bash -c "
-    cd '$NAV_WS'
-    source '$ROS_SETUP'
-    source '$NAV_WS/install/setup.bash'
-    $cmd
-    exec bash"
+# 显式指定每个终端的工作目录。节点可直接读取工作空间下的 maps/ 和 cache/。
+launch_term() {
+  local workspace="$1" title="$2"
+  shift 2
+  gnome-terminal --working-directory="$workspace" --title="$title" -- bash -c '
+    if source "$1" && source ./install/setup.bash; then
+      shift
+      ros2 launch "$@"
+    fi
+    exec bash' meshnav-terminal "$ROS_SETUP" "$@"
 }
 
 echo "== 1/8 Livox 驱动"
-sensor_term "livox" "ros2 launch livox_ros_driver2 msg_MID360_launch.py"
+launch_term "$SENSOR_WS" livox livox_ros_driver2 msg_MID360_launch.py
 sleep 4
 
 echo "== 2/8 FAST-LIVO2"
-sensor_term "fast-livo" "ros2 launch fast_livo mapping_mid360.launch.py"
+launch_term "$SENSOR_WS" fast-livo fast_livo mapping_mid360.launch.py
 sleep 4
 
 echo "== 3/8 registration（新地图）"
-nav_term "registration" "ros2 launch registration registration.launch.py"
+launch_term "$NAV_WS" registration registration registration.launch.py
 sleep 4
 
 echo "== 4/8 hnurm_uart"
-sensor_term "uart" "ros2 launch hnurm_uart hnurm_uart.launch.py"
+launch_term "$SENSOR_WS" uart hnurm_uart hnurm_uart.launch.py
 sleep 4
 
 echo "== 5/8 tf_transformer"
-sensor_term "tf" "ros2 launch hnurm_bringup tf_transformer.launch.py"
+launch_term "$SENSOR_WS" tf hnurm_bringup tf_transformer.launch.py
 sleep 4
 
 echo "== 6/8 点云流"
-sensor_term "pointcloud" "ros2 launch hnurm_bringup test.launch.py"
+launch_term "$SENSOR_WS" pointcloud hnurm_bringup test.launch.py
 sleep 4
 
 echo "== 7/8 等待 registration TRACKING"
@@ -119,19 +108,19 @@ PY
 then
     echo "registration 未达到 TRACKING，PCL / MeshNav 未启动。"
     echo "确认 registration 正常后，手动执行："
-    echo "  cd $NAV_WS"
-    echo "  source $ROS_SETUP"
+    printf '  cd -- %q\n' "$NAV_WS"
+    printf '  source %q\n' "$ROS_SETUP"
     echo "  source install/setup.bash"
     echo "  ros2 launch pcl_obstacle_point_subtraction pcl_obstacle_point_subtraction.launch.py"
-    echo "  ros2 launch pb_vehicle_adapter meshnav_pb_sim.launch.py start_rviz:=$START_RVIZ"
+    echo "  ros2 launch meshnav_bringup meshnav_real.launch.py start_rviz:=$START_RVIZ"
     exit 1
 fi
 
 echo "== 8/8 PCL + MeshNav（map->odom 已就绪）"
-nav_term "pcl" "ros2 launch pcl_obstacle_point_subtraction pcl_obstacle_point_subtraction.launch.py"
+launch_term "$NAV_WS" pcl pcl_obstacle_point_subtraction pcl_obstacle_point_subtraction.launch.py
 sleep 3
-nav_term "MeshNav" "ros2 launch pb_vehicle_adapter meshnav_pb_sim.launch.py"
+launch_term "$NAV_WS" MeshNav meshnav_bringup meshnav_real.launch.py "start_rviz:=$START_RVIZ"
 
 echo "启动顺序已执行完成。"
 echo "PCL 加载 1.2M 背景后才会出 /dynamic_obstacles；以 'Loaded background' 为准。"
-echo "RViz：START_RVIZ=true ./mesh_test.sh，或在操作电脑单独启动。"
+echo "导航 RViz 启动参数 start_rviz=$START_RVIZ。"

@@ -20,9 +20,9 @@ namespace hnurm
         pointcloud_sub_topic_ = this->declare_parameter("pointcloud_sub_topic", "/cloud_registered");
         trigger_hero_service_name_ = this->declare_parameter("trigger_hero_service_name", "/trigger_hero_relocation");
 
-        pcd_file_ = this->declare_parameter("pcd_file", "/home/rm/nav/src/hnunavigation_-ros2/hnurm_perception/PCD/all_raw_points.pcd");
+        pcd_file_ = this->declare_parameter("pcd_file", "maps/PCD/map_with_ground.pcd");
         generate_downsampled_pcd_ = this->declare_parameter("generate_downsampled_pcd", false);
-        downsampled_pcd_file_ = this->declare_parameter("downsampled_pcd_file", "/home/rm/nav/src/hnunavigation_-ros2/hnurm_perception/PCD/all_raw_points_downsampled.pcd");
+        downsampled_pcd_file_ = this->declare_parameter("downsampled_pcd_file", "maps/PCD/map_with_ground_downsampled.pcd");
 
         /*****************普通模式 gicp参数 start***************/
         gicp_num_threads_ = this->declare_parameter("gicp_num_threads", 4);

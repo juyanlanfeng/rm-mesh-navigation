@@ -178,6 +178,18 @@ bool MeshMap::readMap()
         return false;
       }
       
+      const auto cache_dir = fs::path(mesh_working_file).parent_path();
+      if (!cache_dir.empty())
+      {
+        std::error_code error;
+        fs::create_directories(cache_dir, error);
+        if (error)
+        {
+          RCLCPP_ERROR_STREAM(node->get_logger(), "Cannot create mesh cache directory " << cache_dir << ": " << error.message());
+          return false;
+        }
+      }
+
       // directly work on the input file
       RCLCPP_INFO_STREAM(node->get_logger(), "Connect to \"" << mesh_working_part << "\" from file \"" << mesh_working_file << "\"...");
 

@@ -46,8 +46,8 @@ colcon build --symlink-install --cmake-clean-cache --packages-up-to mesh_navigat
 source install/setup.bash
 ```
 
-To build the vehicle adapter as well, use `colcon build --symlink-install
---cmake-clean-cache --packages-up-to pb_vehicle_adapter` from the same directory.
+To build the real-robot navigation launch and its velocity adapter, use `colcon build --symlink-install
+--cmake-clean-cache --packages-up-to meshnav_bringup` from the same directory.
 The cache reset is needed once after moving packages into `src/` because the
 existing CMake caches still point to the former source locations.
 

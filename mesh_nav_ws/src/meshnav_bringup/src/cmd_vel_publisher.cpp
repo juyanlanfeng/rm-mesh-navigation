@@ -1,126 +1,158 @@
-#include "rclcpp/rclcpp.hpp"
-#include <geometry_msgs/msg/twist.hpp>
-#include <geometry_msgs/msg/twist_stamped.hpp>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
 
+#include "geometry_msgs/msg/twist.hpp"
+#include "geometry_msgs/msg/twist_stamped.hpp"
+#include "rcl_interfaces/msg/parameter_descriptor.hpp"
+#include "rclcpp/rclcpp.hpp"
+
+namespace {
+using Twist = geometry_msgs::msg::Twist;
+using TwistStamped = geometry_msgs::msg::TwistStamped;
+using SteadyClock = std::chrono::steady_clock;
+
+std::string normalize_frame(const std::string & frame) {
+    const auto start = frame.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) {
+        return {};
+    }
+    const auto end = frame.find_last_not_of(" \t\r\n");
+    const auto name = frame.find_first_not_of('/', start);
+    return name <= end ? frame.substr(name, end - name + 1) : std::string{};
+}
+
+bool finite_vector(const geometry_msgs::msg::Vector3 & vector) {
+    return std::isfinite(vector.x) && std::isfinite(vector.y) && std::isfinite(vector.z);
+}
+
 class CmdVelAdapter : public rclcpp::Node {
-private:
-        std::string input_topic_ = "/cmd_vel";
-        std::string output_topic_ = "/base/cmd_vel";
-        std::string base_frame_ = "base_footprint";
-        double timeout_s_ = 0.5;
-        double max_stamp_age_s_ = 0.5;
-        double future_tolerance_s_ = 0.05;
-        double publish_frequency_hz_ = 30.0;
-
-        geometry_msgs::msg::Twist last_command_;          // 最近一条有效速度指令
-        bool has_last_command_ = false;                    // 替代 _last_command is None
-        std::chrono::steady_clock::time_point last_received_;  // 收到命令的单调时钟时刻
-        int64_t last_stamp_ns_ = 0;                        // header.stamp 的纳秒表示
-        bool has_last_stamp_ = false;                      // 替代 _last_stamp_ns is None
-
-        rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr vel_input_sub_;
-        rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr vel_output_pub_;
-        rclcpp::TimerBase::SharedPtr publish_timer_;
-
 public:
-        CmdVelAdapter(const std::string& node_name): Node(node_name) {
-                // 声明参数类型并读取 YAML 值；漏配参数时直接报告错误，不使用隐藏默认值。
-                input_topic_ = this->declare_parameter<std::string>("input_topic");
-                output_topic_ = this->declare_parameter<std::string>("output_topic");
-                base_frame_ = this->declare_parameter<std::string>("base_frame");
-                timeout_s_ = this->declare_parameter<double>("timeout_s");
-                max_stamp_age_s_ = this->declare_parameter<double>("max_stamp_age_s");
-                future_tolerance_s_ = this->declare_parameter<double>("future_tolerance_s");
-                publish_frequency_hz_ = this->declare_parameter<double>("publish_frequency_hz");
-
-                vel_input_sub_ = this->create_subscription<geometry_msgs::msg::TwistStamped>(
-                        input_topic_, rclcpp::QoS(1), std::bind(&CmdVelAdapter::velInputCallback, this, std::placeholders::_1)
-                );
-                vel_output_pub_ = this->create_publisher<geometry_msgs::msg::Twist>(
-                        output_topic_, rclcpp::QoS(1)
-                );
-                publish_timer_ = this->create_wall_timer(
-                        std::chrono::duration<double>(1.0 / publish_frequency_hz_),
-                        std::bind(&CmdVelAdapter::velcmd_publish, this)
-                );
-
+    CmdVelAdapter() : Node("cmd_vel_adapter") {
+        rcl_interfaces::msg::ParameterDescriptor descriptor;
+        descriptor.read_only = true;
+        const auto input = declare_parameter<std::string>("input_topic", "/nav/cmd_vel", descriptor);
+        const auto output = declare_parameter<std::string>("output_topic", "/cmd_vel", descriptor);
+        base_frame_ = normalize_frame(declare_parameter<std::string>("base_frame", "base_footprint", descriptor));
+        timeout_ = declare_parameter<double>("timeout_s", 0.5, descriptor);
+        max_age_ = declare_parameter<double>("max_stamp_age_s", 0.5, descriptor);
+        future_tolerance_ = declare_parameter<double>("future_tolerance_s", 0.05, descriptor);
+        const auto hz = declare_parameter<double>("publish_frequency_hz", 30.0, descriptor);
+        if (get_parameter("use_sim_time").as_bool()) {
+            throw std::invalid_argument("cmd_vel_adapter requires use_sim_time=false");
+        }
+        if (base_frame_.empty() || input.empty() || output.empty()) {
+            throw std::invalid_argument("base_frame, input_topic and output_topic must be nonempty");
+        }
+        const auto topics = get_node_topics_interface();
+        if (topics->resolve_topic_name(input) == topics->resolve_topic_name(output)) {
+            throw std::invalid_argument("input_topic and output_topic resolve to the same topic");
+        }
+        for (double value : {timeout_, max_age_, hz}) {
+            if (!std::isfinite(value) || value <= 0.0) {
+                throw std::invalid_argument("Timeouts and publish_frequency_hz must be finite and positive");
+            }
+        }
+        if (!std::isfinite(future_tolerance_) || future_tolerance_ < 0.0) {
+            throw std::invalid_argument("future_tolerance_s must be finite and nonnegative");
         }
 
-        // 出现任何错误都先停车
-        void error_handle() {
-                has_last_command_ = false;
-                has_last_stamp_ = false;
-                last_stamp_ns_ = 0;
-                last_command_ = geometry_msgs::msg::Twist();   // 防止误用旧值
-                vel_output_pub_->publish(geometry_msgs::msg::Twist());  // 立刻发零速
-                RCLCPP_INFO(this->get_logger(), "时间戳发生错误！");
+        output_ = create_publisher<Twist>(output, 1);
+        input_ = create_subscription<TwistStamped>(input, 1, [this](const TwistStamped & msg) { accept(msg); });
+        timer_ = create_wall_timer(std::chrono::duration<double>(1.0 / hz), [this] { publish_command(); });
+        RCLCPP_INFO(get_logger(), "%s (TwistStamped) -> %s (Twist), frame=%s",
+            input_->get_topic_name(), output_->get_topic_name(), base_frame_.c_str());
+    }
+
+    void stop() {
+        // The signal handler can request shutdown during a timer callback.
+        std::lock_guard<std::mutex> lock(publish_mutex_);
+        stopping_ = true;
+        output_->publish(Twist{});
+    }
+
+private:
+    bool stamp_is_fresh(std::int64_t stamp_ns) {
+        const double age = static_cast<double>(now().nanoseconds() - stamp_ns) * 1e-9;
+        return age >= -future_tolerance_ && age <= max_age_;
+    }
+
+    void reject(const char * reason) {
+        last_stamp_ns_ = 0;
+        output_->publish(Twist{});
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "%s", reason);
+    }
+
+    void accept(const TwistStamped & msg) {
+        if (normalize_frame(msg.header.frame_id) != base_frame_) {
+            return reject("Unexpected velocity frame");
         }
-
-        void velInputCallback(const geometry_msgs::msg::TwistStamped& msg) {
-
-                // 排除无限速度
-                if (!std::isfinite(msg.twist.linear.x) || !std::isfinite(msg.twist.linear.y)) { 
-                        error_handle(); 
-                        return; 
-                }
-
-                const int64_t stamp_ns = static_cast<int64_t>(msg.header.stamp.sec) * 1000000000LL
-                                                        + static_cast<int64_t>(msg.header.stamp.nanosec);
-                if (stamp_ns <= 0 || msg.header.stamp.nanosec >= 1000000000u) {
-                        error_handle(); 
-                        return;
-                }
-
-                double age = (static_cast<double>(this->get_clock()->now().nanoseconds()) - stamp_ns) * 1e-9;
-                double received_age_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - last_received_).count();
-                if (received_age_s > timeout_s_ || !(-future_tolerance_s_ <= age && age <= max_stamp_age_s_)) {
-                        error_handle();
-                        return;
-                }
-
-                if (has_last_stamp_ && stamp_ns <= last_stamp_ns_) {
-                        error_handle() ; 
-                        return;
-                }
-
-                last_command_ = msg.twist;      // 48 字节，直接拷贝即可
-                has_last_command_ = true;
-                last_received_ = std::chrono::steady_clock::now();
-                last_stamp_ns_ = stamp_ns;
-                has_last_stamp_ = true;
+        if (!finite_vector(msg.twist.linear) || !finite_vector(msg.twist.angular)) {
+            return reject("Velocity contains non-finite values");
         }
-
-        void velcmd_publish() {
-                if (!has_last_command_) {
-                        error_handle();
-                        return;
-                }
-
-                // 检查一：接收间隔超时（单调时钟，对应 Python 的 time.monotonic()）。
-                const double received_age_s = std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - last_received_).count();
-
-                // 检查二：消息原始时间戳是否仍在有效窗口内。
-                const double stamp_age_s =
-                        static_cast<double>(this->get_clock()->now().nanoseconds() - last_stamp_ns_) * 1e-9;
-
-                // 每次输出同时检查接收间隔和原始测量时间；重发不会刷新指令有效期。
-                if (received_age_s > timeout_s_ ||
-                        !(-future_tolerance_s_ <= stamp_age_s && stamp_age_s <= max_stamp_age_s_)) {
-                        error_handle();
-                        return;
-                }
-
-                vel_output_pub_->publish(last_command_);
+        const auto & stamp = msg.header.stamp;
+        const std::int64_t stamp_ns = static_cast<std::int64_t>(stamp.sec) * 1000000000 + stamp.nanosec;
+        if (stamp_ns <= 0 || stamp.nanosec >= 1000000000u || !stamp_is_fresh(stamp_ns)) {
+            return reject("Invalid, expired or future velocity stamp");
         }
+        if (stamp_ns <= last_stamp_ns_) {
+            return reject("Velocity stamp did not advance");
+        }
+        last_command_ = msg.twist;
+        last_received_ = SteadyClock::now();
+        last_stamp_ns_ = stamp_ns;
+    }
+
+    void publish_command() {
+        std::lock_guard<std::mutex> lock(publish_mutex_);
+        if (stopping_) {
+            return;
+        }
+        if (last_stamp_ns_ != 0) {
+            const std::chrono::duration<double> elapsed = SteadyClock::now() - last_received_;
+            if (elapsed.count() <= timeout_ && stamp_is_fresh(last_stamp_ns_)) {
+                output_->publish(last_command_);
+                return;
+            }
+            last_stamp_ns_ = 0;
+        }
+        output_->publish(Twist{});
+    }
+
+    std::string base_frame_;
+    double timeout_, max_age_, future_tolerance_;
+    Twist last_command_;
+    SteadyClock::time_point last_received_;
+    std::int64_t last_stamp_ns_{0};
+    std::mutex publish_mutex_;
+    bool stopping_{false};
+    rclcpp::Publisher<Twist>::SharedPtr output_;
+    rclcpp::Subscription<TwistStamped>::SharedPtr input_;
+    rclcpp::TimerBase::SharedPtr timer_;
 };
+}  // namespace
 
 int main(int argc, char ** argv) {
-        rclcpp::init(argc, argv);
-        auto node = std::make_shared<CmdVelAdapter>("cmdvel_adapter");
+    rclcpp::init(argc, argv);
+    try {
+        auto node = std::make_shared<CmdVelAdapter>();
+        const auto context = node->get_node_base_interface()->get_context();
+        const auto callback = context->add_pre_shutdown_callback([weak = std::weak_ptr<CmdVelAdapter>(node)] {
+            if (auto adapter = weak.lock()) {
+                adapter->stop();
+            }
+        });
         rclcpp::spin(node);
         rclcpp::shutdown();
-        return 0;
+        context->remove_pre_shutdown_callback(callback);
+    } catch (const std::exception & error) {
+        RCLCPP_ERROR(rclcpp::get_logger("cmd_vel_adapter"), "%s", error.what());
+        rclcpp::shutdown();
+        return 1;
+    }
+    return 0;
 }
