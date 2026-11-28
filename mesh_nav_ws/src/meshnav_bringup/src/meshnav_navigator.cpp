@@ -39,7 +39,6 @@ int main(int argc, char ** argv) {
         blackboard->set("gateway", gateway);
         blackboard->set("node", node);
         blackboard->set("planner_id", gateway->planner_name());
-        blackboard->set("controller_id", gateway->controller_name());
         blackboard->set("stop_distance", 0.0);
         blackboard->set("goal_tolerance", gateway->goal_tolerance());
         blackboard->set("check_hz", gateway->planner_frequency());

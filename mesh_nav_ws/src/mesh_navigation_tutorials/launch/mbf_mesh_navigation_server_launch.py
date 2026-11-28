@@ -55,7 +55,6 @@ def _create_actions(context):
         package="mbf_mesh_nav",
         executable="mbf_mesh_nav",
         name="move_base_flex",
-        remappings=[("/move_base_flex/cmd_vel", "/cmd_vel")],
         parameters=parameter_files + ([overrides] if overrides else []),
     )
     return [meshnav]

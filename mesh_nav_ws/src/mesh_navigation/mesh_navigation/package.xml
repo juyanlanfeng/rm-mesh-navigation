@@ -3,7 +3,7 @@
 <package format="3">
     <name>mesh_navigation</name>
     <version>3.0.1</version>
-    <description>The mesh_navigation package provides a layered mesh_map implementation, a Move Base Flex mesh navigation server, as well as mesh navigation plugins for path planning and navigation control.</description>
+    <description>The mesh_navigation package provides a layered mesh_map implementation, a Move Base Flex mesh navigation server, as well as mesh navigation plugins for global path planning.</description>
     
     <maintainer email="alexander.mock@naturerobots.com">Alexander Mock</maintainer>
     <maintainer email="jubraun@uos.de">Justus Braun</maintainer>
@@ -17,7 +17,6 @@
 
     <exec_depend>mbf_mesh_core</exec_depend>
     <exec_depend>mbf_mesh_nav</exec_depend>
-    <exec_depend>mesh_controller</exec_depend>
     <exec_depend>mesh_layers</exec_depend>
     <exec_depend>mesh_map</exec_depend>
     <exec_depend>cvp_mesh_planner</exec_depend>
