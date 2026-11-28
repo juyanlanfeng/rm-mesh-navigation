@@ -1,11 +1,12 @@
 /**:
   ros__parameters:
+    apply_relocation: true  # 启动时读取。false：手动对齐地图原点和朝向，map→odom 固定为单位变换；true：点云重定位。
     pointcloud_sub_topic: "/cloud_registered" #去畸变点云
     trigger_hero_service_name: "/trigger_hero_relocation" # 服务名
     decision_reset_topic: "/change_registration_status" # 决策节点发布的状态，用于决策发过来过完起伏路段之后reset
     # mesh_test.sh 从导航工作空间启动本节点，以下路径相对该目录。
-    pcd_file: "maps/PCD/map_with_ground.pcd"
-    downsampled_pcd_file: "maps/PCD/map_with_ground_downsampled.pcd"
+    pcd_file: "maps/pcd/map.pcd"
+    downsampled_pcd_file: "maps/pcd/map_down.pcd"
     # 降采样，减少点云数量，提高配准速度
     generate_downsampled_pcd: false  # 为true时运行经过一次降采样，为false时需要保证downsampled_pcd_file路径下已经有降采样后的点云文件，最好为false
 

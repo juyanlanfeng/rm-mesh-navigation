@@ -26,7 +26,7 @@
 set -eu
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-SENSOR_WS="$(realpath -m -- "${SENSOR_WS:-../26_Sentry}")"
+SENSOR_WS="$(realpath -m -- "${SENSOR_WS:-../27_Navigation}")"
 NAV_WS="$(realpath -m -- "${NAV_WS:-mesh_nav_ws}")"
 ROS_SETUP="$(realpath -m -- "${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}")"
 START_RVIZ="${START_RVIZ:-true}"
@@ -60,11 +60,11 @@ launch_term "$SENSOR_WS" livox livox_ros_driver2 msg_MID360_launch.py
 sleep 4
 
 echo "== 2/8 FAST-LIVO2"
-launch_term "$SENSOR_WS" fast-livo fast_livo mapping_mid360.launch.py
+launch_term "$SENSOR_WS" super_lio super_lio Livox_mid360.py
 sleep 4
 
 echo "== 3/8 registration（新地图）"
-launch_term "$NAV_WS" registration registration registration.launch.py
+launch_term "$SENSOR_WS" registration registration registration.launch.py
 sleep 4
 
 echo "== 4/8 hnurm_uart"

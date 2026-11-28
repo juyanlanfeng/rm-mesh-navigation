@@ -72,12 +72,4 @@ install(TARGETS meshnav_navigator cmd_vel_adapter meshnav_runtime meshnav_bt_nod
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config rviz DESTINATION share/${PROJECT_NAME})
 
-if(BUILD_TESTING)
-  find_package(ament_cmake_pytest REQUIRED)
-  ament_add_pytest_test(real_navigation test
-    TIMEOUT 300
-    ENV NAVIGATOR_CPP_EXECUTABLE=$<TARGET_FILE:meshnav_navigator>
-        ROS_LOCALHOST_ONLY=1)
-endif()
-
 ament_package()

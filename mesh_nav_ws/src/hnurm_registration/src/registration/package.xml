@@ -11,6 +11,7 @@
 
   <!-- 核心依赖 -->
   <depend>rclcpp</depend>
+  <depend>rcl_interfaces</depend>
   <depend>std_msgs</depend>
 
   <!-- TF 相关 -->

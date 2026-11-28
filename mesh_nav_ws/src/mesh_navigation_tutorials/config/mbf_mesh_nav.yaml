@@ -44,7 +44,7 @@
 # 仅供启动文件读取的导航选项；meshnav_launch 不是 ROS 节点。
 meshnav_launch:
   ros__parameters:
-    map_name: 'map_with_ground'       # RMCL 地图名；对应 maps/<名称>.ply。
+    map_name: 'map'       # RMCL 地图名；对应 maps/<名称>.ply。
     start_rviz: 'True'               # 是否打开导航 RViz。
     meshnav_rviz_config: 'meshnav_real.rviz'  # 实车视图，位于 meshnav_bringup/rviz。
 
@@ -69,7 +69,7 @@ move_base_flex:
     robot_frame: 'base_footprint'  # 车体坐标系（贴地投影）。规划器用它查询机器人位姿。
     odom_frame: 'odom'             # 连续里程计坐标系；实车 TF: map→odom→base_link→base_footprint。
     # 实车 FAST-LIVO2 发布 /Odometry（Reliable）。MBF 只用它取速度，位姿由 TF 提供。
-    odom_topic: '/Odometry'        # 里程计话题；速度长期为 0 会触发 cmd_vel_ignored_tolerance。
+    odom_topic: '/lio/robo_odom/imu_fre'        # 里程计话题；速度长期为 0 会触发 cmd_vel_ignored_tolerance。
 
     # ---- 时间与到达前后行为 -------------------------------------------------
     use_sim_time: false          # 实车使用系统时间；仿真才需要 /clock。
@@ -108,7 +108,7 @@ move_base_flex:
       holonomic: true          # 同时输出车体系 vx、vy、wz，允许全向底盘横移。
       lin_vel_factor: 1.0      # 平移速度倍率；最终受 max_lin_velocity 限制。
       ang_vel_factor: 7.0      # 转向速度倍率；最终受 max_ang_velocity 限制。
-      max_lin_velocity: 0.8    # 平面合速度上限 sqrt(vx²+vy²)，米/秒。
+      max_lin_velocity: 0.6    # 平面合速度上限 sqrt(vx²+vy²)，米/秒。
       max_ang_velocity: 0.5    # 角速度上限，弧度/秒，沿用 MeshController 默认值。
       arrival_fading: 0.5      # 距目标小于此距离时逐渐减速，米。
 
@@ -125,7 +125,7 @@ move_base_flex:
       global_frame: 'map'
       #   ↑ 网格、路径、代价使用的坐标系；必须与 move_base_flex.global_frame 一致。
       # ---- 输入与缓存 -------------------------------------------------------
-      mesh_file: 'maps/ply/map_with_ground.ply'
+      mesh_file: 'maps/ply/map.ply'
       #   ↑ 可通行曲面（三角形网格）的输入路径；通用教程入口可传 mesh_map_path 覆盖。
       mesh_part: '/'
       #   ↑ 在 HDF5/PLY 里的根部分组名。PLY 用 '/' 表示根。
@@ -144,11 +144,11 @@ move_base_flex:
         # - roughness           # 局部粗糙度
         - static_combination  # 把上面三层线性合成
         - static_inflation    # 对合成结果做膨胀
-        - obstacle            # 实时障碍点
-        - obstacle_inflation  # 对实时障碍做膨胀
-        - final               # 取 static/obstacle 两者代价的最大值
+        # - obstacle            # 实时障碍点
+        # - obstacle_inflation  # 对实时障碍做膨胀
+        # - final               # 取 static/obstacle 两者代价的最大值
 
-      default_layer: 'final'
+      default_layer: 'static_inflation'
       #   ↑ 规划与控制实际使用的层。改成 'static_*' 就只用静态地图、忽略实时障碍。
 
       # ---- 各层的具体参数 ---------------------------------------------------

@@ -1,4 +1,5 @@
 #include "registration/registration_node.hpp"
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 /**
  * 日志：INFO：正常运行的日志
  * 日志：WARN：INIT/RESET时间或其他输出
@@ -15,6 +16,23 @@ namespace hnurm
     {
 
         RCLCPP_INFO(get_logger(), "RelocationNode created");
+
+        tf_broadcaster_ = std::make_shared<tf2_ros::TransformBroadcaster>(*this);
+        status_pub_ = this->create_publisher<std_msgs::msg::String>("/registration_status", 10);
+        relocalization_status_for_tf_pub_ = this->create_publisher<std_msgs::msg::Bool>("/relocalization/state_for_tf", 10);
+        timer_ = this->create_wall_timer(std::chrono::milliseconds(373), std::bind(&RelocationNode::timer_callback, this));
+        tf_pub_timer_ = this->create_wall_timer(std::chrono::milliseconds(17), std::bind(&RelocationNode::tf_pub_timer_callback, this));
+
+        rcl_interfaces::msg::ParameterDescriptor descriptor;
+        descriptor.read_only = true;
+        if (!this->declare_parameter<bool>("apply_relocation", true, descriptor))
+        {
+            // pre_result_ 初始为单位变换。仅运行 TF 和状态定时器，让导航启动。
+            state_.store(State::TRACKING);
+            tf_pub_timer_callback();
+            RCLCPP_INFO(get_logger(), "apply_relocation=false: using identity map -> odom (manual origin)");
+            return;
+        }
 
         /***********1. 参数读取***************/
         pointcloud_sub_topic_ = this->declare_parameter("pointcloud_sub_topic", "/cloud_registered");
@@ -102,8 +120,6 @@ namespace hnurm
                                                                      m_rotation_max_iter_, m_estimate_scale_, m_use_optimized_matching_,
                                                                      m_distance_threshold_, m_num_max_corres_);
 
-        tf_broadcaster_ = std::make_shared<tf2_ros::TransformBroadcaster>(*this);
-
         current_accumulated_cloud_.reset(new pcl::PointCloud<pcl::PointXYZ>);
         // current_cloud_.reset(new pcl::PointCloud<pcl::PointXYZ>);
         // current_cloud_downsampled_.reset(new pcl::PointCloud<pcl::PointXYZ>);
@@ -137,11 +153,6 @@ namespace hnurm
         pointcloud_pub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/global_pcd_map", 10);
         // 发布配准后的点云
         pointcloud_registered_pub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/registration/pointcloud_registered", 10);
-        // 发布状态，可能会给决策节点用，想法是reset状态急停，等待配准
-        status_pub_ = this->create_publisher<std_msgs::msg::String>("/registration_status", 10);
-        relocalization_status_for_tf_pub_ = this->create_publisher<std_msgs::msg::Bool>("/relocalization/state_for_tf", 10);
-        timer_ = this->create_wall_timer(std::chrono::milliseconds(373), std::bind(&RelocationNode::timer_callback, this));
-        tf_pub_timer_ = this->create_wall_timer(std::chrono::milliseconds(17), std::bind(&RelocationNode::tf_pub_timer_callback, this));
 
         init_current_clouds_vector.reserve(init_accumulation_counter_ + 10); // 只预留空间，不分配内存，不创建对象
 
