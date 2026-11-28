@@ -76,7 +76,7 @@ Visualization Manager:
       Frame Timeout: 15
       Frames:
         All Enabled: true
-      Marker Scale: 0.25
+      Marker Scale: 0.5
       Name: TF
       Show Arrows: true
       Show Axes: true
@@ -114,7 +114,7 @@ Visualization Manager:
           History Policy: Keep Last
           Reliability Policy: Reliable
           Value: /move_base_flex/vertex_colors
-        Vertex Costs Type: final
+        Vertex Costs Type: static_inflation
         Visualization Update Rate: 10
       Enabled: true
       Geometry Topic:
