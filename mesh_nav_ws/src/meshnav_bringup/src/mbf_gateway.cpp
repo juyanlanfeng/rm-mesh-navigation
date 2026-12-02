@@ -56,9 +56,9 @@ MbfGateway::MbfGateway(const rclcpp::Node::SharedPtr & node) : node_(node) {
     planner_ = rclcpp_action::create_client<GetPath>(node_, get_path_action);
     path_checker_ = node_->create_client<CheckPath>(check_service);
     path_publisher_ = node_->create_publisher<Path>(
-        path_topic_, rclcpp::QoS(1).transient_local());
+        path_topic_, rclcpp::QoS(10));
     status_ = node_->create_publisher<std_msgs::msg::String>(
-        "~/status", rclcpp::QoS(1).transient_local());
+        "~/status", rclcpp::QoS(10));
     goal_subscription_ = node_->create_subscription<Pose>(
         goal_topic_, 1, [this](Pose::ConstSharedPtr pose) {new_goal(*pose);});
     cancel_service_ = node_->create_service<std_srvs::srv::Trigger>(

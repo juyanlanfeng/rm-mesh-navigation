@@ -6,6 +6,7 @@
   <description>Real-robot MeshNav bringup with a behavior-tree global path publisher.</description>
   <maintainer email="3557677639@qq.com">rainple</maintainer>
   <license>Apache-2.0</license>
+  <license>BSD-3-Clause</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
@@ -23,12 +24,15 @@
   <depend>std_srvs</depend>
 
   <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>cvp_mesh_planner</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>mbf_mesh_nav</exec_depend>
-  <exec_depend>mesh_navigation_tutorials</exec_depend>
+  <exec_depend>mesh_layers</exec_depend>
+  <exec_depend>mesh_map</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rviz2</exec_depend>
+  <exec_depend>rviz_mbf_plugins</exec_depend>
   <exec_depend>rviz_mesh_tools_plugins</exec_depend>
 
   <test_depend>ament_cmake_pytest</test_depend>

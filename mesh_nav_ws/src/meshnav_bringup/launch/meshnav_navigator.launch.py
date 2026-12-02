@@ -74,14 +74,14 @@ def _rviz_file(source, global_frame, robot_frame, navigator, view):
                 elif name in ("/cloud", "/cloud_registered"):
                     _topic(display, "Topic", view["cloud_topic"])
             elif kind == "rviz_default_plugins/Path":
-                # 协调器发布的是 transient_local 的全局路径，不能再看 MBF 的原始规划话题。
+                # 使用协调器全局路径的话题与 QoS。
                 topic = display.get("Topic")
                 if not isinstance(topic, dict):
                     display["Topic"] = {}
                     topic = display["Topic"]
                 topic["Value"] = view["path_topic"]
-                topic["Depth"] = 1
-                topic["Durability Policy"] = "Transient Local"
+                topic["Depth"] = 10
+                topic["Durability Policy"] = "Volatile"
                 topic["History Policy"] = "Keep Last"
                 topic["Reliability Policy"] = "Reliable"
             update(display.get("Displays", []))
@@ -118,15 +118,16 @@ def _create_nodes(context):
     nav_file = argument("navigation_params_file")
     interfaces_file = argument("interfaces_file")
     config = _load_yaml(nav_file)
-    interfaces = _load_yaml(interfaces_file)
-    nav_params = _parameters(config, "move_base_flex")
+    interfaces = _load_yaml(interfaces_file) if interfaces_file else {}
+    parameter_files = [nav_file]
+    if interfaces_file:
+        parameter_files.append(interfaces_file)
     nav_options = _parameters(config, "meshnav_launch")
 
-    # MBF：完整导航 YAML 提供地图、地图层和规划器；接口 YAML
-    # 随后覆盖 frame/odom 等接线参数；系统时间覆盖任何遗留 use_sim_time。
-    mbf_params = dict(nav_params)
+    mbf_params = dict(_parameters(config, "move_base_flex"))
     mbf_params.update(_parameters(interfaces, "move_base_flex"))
-    navigator = dict(_parameters(interfaces, "meshnav_navigator"))
+    navigator = dict(_parameters(config, "meshnav_navigator"))
+    navigator.update(_parameters(interfaces, "meshnav_navigator"))
     planners = mbf_params.get("planners", [])
     if not planners:
         raise ValueError("move_base_flex.planners 至少需要一个插件实例")
@@ -150,7 +151,7 @@ def _create_nodes(context):
 
     meshnav = Node(
         package="mbf_mesh_nav", executable="mbf_mesh_nav", name="move_base_flex",
-        output="screen", parameters=[nav_file, interfaces_file, overrides],
+        output="screen", parameters=parameter_files + [overrides],
         remappings=[
             ("/move_base_flex/get_path", navigator["get_path_action"]),
             ("/move_base_flex/check_path_cost", navigator["check_path_service"]),
@@ -158,17 +159,18 @@ def _create_nodes(context):
     )
     coordinator = Node(
         package="meshnav_bringup", executable="meshnav_navigator", name="meshnav_navigator",
-        output="screen", parameters=[interfaces_file, navigator, {"use_sim_time": False}],
+        output="screen", parameters=parameter_files + [navigator, {"use_sim_time": False}],
     )
     nodes = [meshnav, coordinator]
     start_rviz = argument("start_rviz") or nav_options.get("start_rviz", True)
     if _boolean(start_rviz):
         bringup_share = get_package_share_directory("meshnav_bringup")
         source = argument("rviz_config") or os.path.join(
-            bringup_share, "rviz", nav_options.get("meshnav_rviz_config", "meshnav_real.rviz"))
+            bringup_share, "rviz", nav_options.get("meshnav_rviz_config", "meshnav.rviz"))
         view = {"cloud_topic": "/cloud_registered", "obstacle_topic": "/dynamic_obstacles",
                 "robot_description_topic": "/robot_description",
                 "path_topic": navigator.get("path_topic", "/meshnav/global_path")}
+        view.update(_parameters(config, "meshnav_rviz"))
         view.update(_parameters(interfaces, "meshnav_rviz"))
         path, temporary = _rviz_file(
             source, mbf_params.get("global_frame", "map"), robot_frame, navigator, view)
@@ -185,12 +187,10 @@ def _create_nodes(context):
 
 def generate_launch_description():
     bringup_share = get_package_share_directory("meshnav_bringup")
-    mesh_share = get_package_share_directory("mesh_navigation_tutorials")
     return LaunchDescription([
         DeclareLaunchArgument("navigation_params_file", default_value=os.path.join(
-            mesh_share, "config", "mbf_mesh_nav.yaml"), description="完整 MeshNav 导航参数文件"),
-        DeclareLaunchArgument("interfaces_file", default_value=os.path.join(
-            bringup_share, "config", "interfaces.yaml"), description="实车接口参数文件，最后覆盖导航接口"),
+            bringup_share, "config", "mesh_nav.yaml"), description="完整 MeshNav 导航参数文件"),
+        DeclareLaunchArgument("interfaces_file", default_value="", description="可选的实车接口覆盖文件"),
         DeclareLaunchArgument("mesh_map_path", default_value="", description="PLY 地图；空值沿用导航 YAML"),
         DeclareLaunchArgument("mesh_map_working_path", default_value="",
                               description="可写 HDF5 缓存；空值沿用导航 YAML"),
