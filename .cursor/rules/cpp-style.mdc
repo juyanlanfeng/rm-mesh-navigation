@@ -1,0 +1,22 @@
+---
+description: C++ 缩进与大括号风格
+globs: **/*.{cpp,hpp,h,cc,cxx}
+alwaysApply: false
+---
+
+# C++ 风格
+
+- 缩进使用 4 个空格，不用 Tab。
+- 类型、函数、命名空间、控制语句的 `{` 放在声明同一行：
+
+```cpp
+struct PlanRecord {
+    std::uint64_t epoch{0};
+};
+
+void MbfGateway::stop(const std::string & state, const Json & fields) {
+    if (!handle) {
+        return;
+    }
+}
+```

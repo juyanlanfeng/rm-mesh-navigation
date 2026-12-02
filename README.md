@@ -1,20 +1,13 @@
-# RMUC2026 双全局规划器仿真
+# MeshNav 实车导航
 
-本目录已经把同一个 RMUC2026 Gazebo 场景接入 Mesh Navigation 和
-`jie_3d_nav`。日常启动请直接看：
+在仓库根目录运行 `./mesh_test.sh`。脚本会先删除 `mesh_nav_ws/cache` 里的网格缓存。重定位进入 `TRACKING` 后，启动 `meshnav_bringup/meshnav_navigator.launch.py`，默认打开 RViz。使用 `START_RVIZ=false ./mesh_test.sh` 可关闭导航 RViz。
 
-- **[两个导航的启动步骤（按终端逐条执行）](doc/START_NAVIGATION.md)**：MeshNav 与 JIE 分开说明，包含窗口操作、开始运动、停止和切换。
-
-地图生成、编译、数据流、QoS、等价对比和详细故障排查见：
-
-- [doc/CONVERSION_AND_USAGE.md](doc/CONVERSION_AND_USAGE.md)
-- [JIE 地形接触/碰撞代码分析与舵轮哨兵改造方案](doc/JIE_SENTRY_TERRAIN_REDESIGN.md)（设计文档，尚未实施）
-
-快速检查所有 canonical 地图和 ROS 副本是否一致：
+在实车上配置好依赖后，可从仓库根目录构建导航工作空间。
 
 ```bash
-cd /home/rainple/nav_test
-python3 field/verify_rmuc_project.py
+source /opt/ros/humble/setup.bash
+cd mesh_nav_ws
+colcon build --packages-up-to meshnav_bringup registration
 ```
 
-脚本通过后，按[启动步骤](doc/START_NAVIGATION.md)选择 A（MeshNav）或 B（JIE）路线。
+实车导航接口和行为树位于 `mesh_nav_ws/src/meshnav_bringup/config/`。协调器把全局路径发布到 `/meshnav/global_path`，由局部规划器执行，本包不向底盘发布速度。

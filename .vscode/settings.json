@@ -1,3 +1,18 @@
 {
-    "cmake.sourceDirectory": "/home/rainple/nav_test/dddmr_navigation/src/dddmr_semantic_segmentation"
+    "cmake.sourceDirectory": "${workspaceFolder}/mesh_nav_ws/src/mesh_navigation/mesh_layers",
+    "cmake.buildDirectory": "${workspaceFolder}/mesh_nav_ws/build/mesh_layers",
+    "cmake.configureOnOpen": false,
+    "ROS2.distro": "humble",
+    "python.autoComplete.extraPaths": [
+        "/opt/ros/humble/lib/python3.10/site-packages",
+        "/opt/ros/humble/local/lib/python3.10/dist-packages"
+    ],
+    "python.analysis.extraPaths": [
+        "/opt/ros/humble/lib/python3.10/site-packages",
+        "/opt/ros/humble/local/lib/python3.10/dist-packages"
+    ],
+    "cursorpyright.analysis.extraPaths": [
+        "/opt/ros/humble/lib/python3.10/site-packages",
+        "/opt/ros/humble/local/lib/python3.10/dist-packages"
+    ]
 }

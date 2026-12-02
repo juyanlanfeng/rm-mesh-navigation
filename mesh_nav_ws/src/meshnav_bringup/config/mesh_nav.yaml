@@ -1,0 +1,127 @@
+meshnav_launch:
+  ros__parameters:
+    map_name: 'map'       # RMCL 地图名；对应 maps/<名称>.ply。
+    start_rviz: 'True'               # 是否打开导航 RViz。
+    meshnav_rviz_config: 'meshnav.rviz'  # 实车视图，位于 meshnav_bringup/rviz。
+
+# 行为树导航协调节点：周期检查剩余路线，只有旧路不可通行时才重规划。
+meshnav_navigator:
+  ros__parameters:
+    use_sim_time: false
+    goal_topic: /rviz/goal_pose            # geometry_msgs/PoseStamped；目标需与地图坐标系一致。
+    get_path_action: /move_base_flex/get_path
+    exe_path_action: '/move_base_flex/exe_path'  # 路径执行 action。
+    path_topic: /meshnav/global_path       # nav_msgs/Path；交给局部规划器，不向底盘发速度。
+    global_frame: map                      # 与 MBF 相同，用 TF 把 robot_frame 变到该坐标系。
+    robot_frame: base_footprint
+    xy_goal_tolerance: 0.5                 # 到全局路径终点的距离小于该值视为到达，米。
+    stuck_timeout: 10.0                    # 位移持续小于 stuck_distance 的时间，秒。
+    stuck_distance: 0.15                   # 判定仍在前进的最小位移，米。
+    check_path_service: /move_base_flex/check_path_cost
+    planner: mesh_planner                 # MBF 配置中的规划器实例名。
+    planner_frequency: 2.0                 # 剩余路线检查频率，Hz；0 表示只规划一次。
+    pose_timeout: 2.0                      # MBF 位姿反馈超时，秒。
+    path_progress_window: 2.0              # 沿旧路搜索连接点的距离，米。
+    action_timeout: 15.0                   # 规划、检查及 action 接收超时，秒。
+    replan_patience: 15.0                  # 受阻后停车重规划的最长时间，秒。
+    replan_retry_period: 0.5               # 重规划重试间隔，秒。
+    # 状态为 ~/status（std_msgs/String，JSON）；取消为 ~/cancel（std_srvs/Trigger）。
+
+# rviz显示设置
+meshnav_rviz:
+  ros__parameters:
+    cloud_topic: /cloud_registered
+    obstacle_topic: /dynamic_obstacles
+    robot_description_topic: /robot_description
+
+move_base_flex:
+  ros__parameters:
+    # ---- 坐标系与里程计 -----------------------------------------------------
+    global_frame: 'map'          # 全局坐标系。RViz 点的目标坐标就在这个系里；
+                                 # 换掉它，所有目标坐标的含义都会跟着变。
+    robot_frame: 'base_footprint'  # 车体坐标系（贴地投影）。规划器用它查询机器人位姿。
+    odom_frame: 'odom'             # 连续里程计坐标系；实车 TF: map→odom→base_link→base_footprint。
+    # 实车 FAST-LIVO2 发布 /Odometry（Reliable）。MBF 只用它取速度，位姿由 TF 提供。
+    odom_topic: '/Odometry'        # 里程计话题；速度长期为 0 会触发 cmd_vel_ignored_tolerance。
+
+    # ---- 时间与到达前后行为 -------------------------------------------------
+    use_sim_time: false          # 实车使用系统时间；仿真才需要 /clock。
+    force_stop_at_goal: true     # 到达后由 MBF 发零速度。注意：**零速度不等于有制动力**，
+                                 # 力控底盘在零指令下仍会滑（本项目实测驻停漂移 1.77 m），
+                                 # 需要独立的保持层来接管。
+    force_stop_on_cancel: true   # 取消时同样发零速度。
+
+    # ---- 全局规划器（在网格上按边权找最小代价曲线）--------------------------
+    planners: ['mesh_planner']
+    mesh_planner:
+      type: 'cvp_mesh_planner/CVPMeshPlanner'
+      # type: 'dijkstra_mesh_planner/DijkstraMeshPlanner'
+      step_width: 0.10          # 沿向量场回溯路径的步长 [m]；默认 0.4 在现场弯道回溯失败。
+                                 # 同一停车位置复测：0.4 失败，0.1 / 0.05 均可生成完整路径。
+      cost_limit: 0.99           # 【关键联动】顶点代价高于此值即被避开。
+                                 # 必须**小于** static_inflation.inscribed_value，
+                                 # 否则膨胀层内圈（已判为靠近障碍）也会被当作可通行，
+                                 # 规划器会贴着障碍甚至穿过去。当前 0.99 < 1.0，安全。
+      publish_vector_field: true # 发布向量场供可视化；MeshController 在每次 setPlan 时读取最新规划向量场。
+
+    planner_patience: 10.0       # 单次全局规划的超时 [s]，超时后按 max_retries 重试。
+    planner_max_retries: 10       # 规划失败重试次数。
+    # project_path_onto_mesh: false  # 是否把路径投影回网格。false：直接用规划器输出。
+
+    planner_frequency: 2.0        # 协调器检查旧路是否可通行的频率 [Hz]；可通行不换路，0 只规划一次。
+    path_check_step: 0.025        # 路线检查采样间距 [m]，同时检查路径点之间的线段。
+    path_check_max_distance: 0.4  # 检查点到网格表面的最大投影距离 [m]，不是障碍安全间距。
+                                 # 使用首个规划器的 cost_limit；车体余量由膨胀层提供。
+    controller_frequency: 20.0    # 局部控制器计算与发布速度指令的频率 [Hz]。
+
+    mesh_map:
+      global_frame: 'map' # 网格、路径、代价使用的坐标系；必须与 move_base_flex.global_frame 一致。
+      # ---- 输入与缓存 -------------------------------------------------------
+      mesh_file: 'maps/ply/map.ply' # 地图路径
+      mesh_part: '/'
+      mesh_working_file: 'cache/mesh_nav.h5'
+      mesh_working_part: 'mesh'
+
+      # ---- 层图：哪些层参与，以及用哪一层做规划 ------------------------------
+      # 处理顺序即下面的列表顺序：前面的层被后面的层当输入。
+      layers:
+        - border              # 网格边界
+        - height_diff         # 相邻高度差（台阶/落差）
+        - static_combination  # 合成
+        - static_inflation    # 对合成结果做膨胀
+
+      default_layer: 'static_inflation' # 规划与控制实际使用的层
+
+      # ---- 各层的具体参数 ---------------------------------------------------
+      height_diff:
+        type: 'mesh_layers/HeightDiffLayer'
+        combination_weight: 1.0
+        threshold: 0.1 # 超过此高度的落差被认为是“台阶”，不可通行
+
+      border:
+        type: 'mesh_layers/BorderLayer'
+        combination_weight: 1.0
+        border_cost: 1.0 # 赋给网格边界顶点的代价
+        threshold: 0.2         # 边界代价超过此值即判致命，防止规划器把车带到地图边缘外
+
+      static_combination:
+        # type: 'mesh_layers/AvgCombinationLayer' # 按照权重线性相加
+        type: 'mesh_layers/MaxCombinationLayer' # 取最大值
+        inputs: ['height_diff', 'border']
+
+      static_inflation:
+        # 【膨胀层——车体尺寸唯一的入口】
+        type: 'mesh_layers/InflationLayer'
+        inputs: ['static_combination']
+        combination_weight: 1.0
+        inflation_radius: 0.8 # 外圈半径 [m]：距离致命顶点超过此值就不再产生任何代价。
+        inscribed_radius: 0.1 # 内圈半径 [m]：贴到致命顶点这么近就取"内圈代价"
+        lethal_value: .inf # 致命顶点自身的代价（由输入层传下来的 lethals）。
+        inscribed_value: 1.0 # 内圈饱和代价。必须大于 mesh_planner.cost_limit，否则内圈被当可通行。
+        repulsive_field: false # 是否改用"斥力场"式代价分布（远离障碍时代价单调下降的另一套形状）false=指数衰减
+        cost_scaling_factor: 2.2 # 两圈之间代价的指数衰减速率。
+
+      edge_cost_factor: 5.0  # 代价相对几何长度在寻路中的权重，越小路线越短，越大越安全
+
+      publish_edge_weights_text: false # 调试：把每条边的代价以文字 Marker 发出来（RViz 可见）。会明显增加流量。
+      enable_layer_timer: false # 调试：把各层更新时间写 CSV，用于定位"哪一层卡住启动/更新"。

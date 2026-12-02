@@ -23,6 +23,8 @@ venv/
 
 # ---- 大文件(超过 GitHub 100MB 单文件限制) ----
 **/rmuc2026_field_visual.stl
+# 原始/中间扫描地图（163MB，超过 GitHub 单文件硬限制；导航用的是 maps/ply/map.ply）
+mesh_nav_ws/maps/ply/new_ply.ply
 
 # ---- 第三方教程场景的 LFS 数据(本地对象已丢失,仅剩指针) ----
 meshnav_demo_ws/src/mesh_navigation_tutorials-v1/mesh_navigation_ceres/maps/*.ply
