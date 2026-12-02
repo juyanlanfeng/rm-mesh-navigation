@@ -18,7 +18,7 @@
 obstacle_sub:
   ros__parameters:
     # --- 点云输入与输出 ---
-    input_cloud_topic: '/cloud_registered'
+    input_cloud_topic: '/lio/cloud_world'
     # 去畸变后的单帧 sensor_msgs/PointCloud2；点坐标属于 camera_init（FAST-LIVO2 世界系），
     # 不是 lidar_frame。PCL 会按 map<-camera_init 变到 map 后与背景差分。
 
@@ -32,7 +32,7 @@ obstacle_sub:
     distance_threshold: 0.08
     # 背景匹配距离容差 [m]；扫描点距最近背景点大于此值时保留为差异点。
     # 代码传入 PCL 最近邻差分算法时会平方；此处填写实际距离，不填写距离平方。
-    odom_frame: 'camera_init'
+    odom_frame: 'odom'
     # /cloud_registered 的坐标系（FAST-LIVO2 世界系）。实车 TF 中 odom→camera_init 为静态单位变换。
     map_frame: 'map'
     # registration 的定位地图坐标系；与 NavMesh / 背景 PCD 一致。

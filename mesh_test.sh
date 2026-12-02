@@ -26,10 +26,18 @@
 set -eu
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-SENSOR_WS="$(realpath -m -- "${SENSOR_WS:-../26_Sentry}")"
+SENSOR_WS="$(realpath -m -- "${SENSOR_WS:-../27_Navigation}")"
 NAV_WS="$(realpath -m -- "${NAV_WS:-mesh_nav_ws}")"
 ROS_SETUP="$(realpath -m -- "${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}")"
 START_RVIZ="${START_RVIZ:-true}"
+
+cache_dir="$NAV_WS/cache"
+if [ -d "$cache_dir" ]; then
+  find "$cache_dir" -mindepth 1 -delete
+  echo "已删除缓存文件：$cache_dir"
+else
+  echo "缓存目录不存在，跳过：$cache_dir"
+fi
 
 for f in "$ROS_SETUP" "$SENSOR_WS/install/setup.bash" "$NAV_WS/install/setup.bash"; do
   if [ ! -f "$f" ]; then
@@ -64,7 +72,7 @@ launch_term "$SENSOR_WS" super_lio super_lio Livox_mid360.py
 sleep 4
 
 echo "== 3/8 registration（新地图）"
-launch_term "$NAV_WS" registration registration registration.launch.py
+launch_term "$SENSOR_WS" registration registration registration.launch.py
 sleep 4
 
 echo "== 4/8 hnurm_uart"
@@ -73,10 +81,6 @@ sleep 4
 
 echo "== 5/8 tf_transformer"
 launch_term "$SENSOR_WS" tf hnurm_bringup tf_transformer.launch.py
-sleep 4
-
-echo "== 6/8 点云流"
-launch_term "$SENSOR_WS" pointcloud hnurm_bringup test.launch.py
 sleep 4
 
 echo "== 7/8 等待 registration TRACKING"
