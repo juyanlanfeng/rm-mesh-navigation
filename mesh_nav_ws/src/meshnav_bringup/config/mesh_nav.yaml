@@ -8,6 +8,7 @@ meshnav_launch:
 meshnav_navigator:
   ros__parameters:
     use_sim_time: false
+    bt_name: 'single_goal_tree.xml' # 行为树名称
     goal_topic: /rviz/goal_pose            # geometry_msgs/PoseStamped；目标需与地图坐标系一致。
     get_path_action: /move_base_flex/get_path
     exe_path_action: '/move_base_flex/exe_path'  # 路径执行 action。
@@ -42,7 +43,7 @@ move_base_flex:
     robot_frame: 'base_footprint'  # 车体坐标系（贴地投影）。规划器用它查询机器人位姿。
     odom_frame: 'odom'             # 连续里程计坐标系；实车 TF: map→odom→base_link→base_footprint。
     # 实车 FAST-LIVO2 发布 /Odometry（Reliable）。MBF 只用它取速度，位姿由 TF 提供。
-    odom_topic: '/Odometry'        # 里程计话题；速度长期为 0 会触发 cmd_vel_ignored_tolerance。
+    odom_topic: /lio/robo_odom/imu_fre    # Super LIO 里程计。MBF 只取速度，位姿走 TF。
 
     # ---- 时间与到达前后行为 -------------------------------------------------
     use_sim_time: false          # 实车使用系统时间；仿真才需要 /clock。
