@@ -1,8 +1,9 @@
+# 仅供启动文件读取的导航选项；meshnav_launch 不是 ROS 节点。
 meshnav_launch:
   ros__parameters:
     map_name: 'map'       # RMCL 地图名；对应 maps/<名称>.ply。
     start_rviz: 'True'               # 是否打开导航 RViz。
-    meshnav_rviz_config: 'meshnav.rviz'  # 实车视图，位于 meshnav_bringup/rviz。
+    meshnav_rviz_config: 'meshnav_real.rviz'  # 实车视图，位于 meshnav_bringup/rviz。
 
 # 行为树导航协调节点：周期检查剩余路线，只有旧路不可通行时才重规划。
 meshnav_navigator:
@@ -10,15 +11,10 @@ meshnav_navigator:
     use_sim_time: false
     goal_topic: /rviz/goal_pose            # geometry_msgs/PoseStamped；目标需与地图坐标系一致。
     get_path_action: /move_base_flex/get_path
-    exe_path_action: '/move_base_flex/exe_path'  # 路径执行 action。
-    path_topic: /meshnav/global_path       # nav_msgs/Path；交给局部规划器，不向底盘发速度。
-    global_frame: map                      # 与 MBF 相同，用 TF 把 robot_frame 变到该坐标系。
-    robot_frame: base_footprint
-    xy_goal_tolerance: 0.5                 # 到全局路径终点的距离小于该值视为到达，米。
-    stuck_timeout: 10.0                    # 位移持续小于 stuck_distance 的时间，秒。
-    stuck_distance: 0.15                   # 判定仍在前进的最小位移，米。
+    exe_path_action: /move_base_flex/exe_path
     check_path_service: /move_base_flex/check_path_cost
     planner: mesh_planner                 # MBF 配置中的规划器实例名。
+    controller: mesh_controller           # MBF 配置中的控制器实例名。
     planner_frequency: 2.0                 # 剩余路线检查频率，Hz；0 表示只规划一次。
     pose_timeout: 2.0                      # MBF 位姿反馈超时，秒。
     path_progress_window: 2.0              # 沿旧路搜索连接点的距离，米。
@@ -27,12 +23,17 @@ meshnav_navigator:
     replan_retry_period: 0.5               # 重规划重试间隔，秒。
     # 状态为 ~/status（std_msgs/String，JSON）；取消为 ~/cancel（std_srvs/Trigger）。
 
-# rviz显示设置
-meshnav_rviz:
+cmd_vel_adapter:
   ros__parameters:
-    cloud_topic: /cloud_registered
-    obstacle_topic: /dynamic_obstacles
-    robot_description_topic: /robot_description
+    use_sim_time: false
+    input_topic: /nav/cmd_vel                  # MBF -> 本节点，geometry_msgs/TwistStamped。
+    output_topic: /cmd_vel            # 本节点 -> 实车驱动，geometry_msgs/Twist。
+    base_frame: base_footprint             # 严格检查输入 header.frame_id，不执行 TF 变换。
+    timeout_s: 0.5                         # 未收到新有效命令超过此时长，持续发零速度。
+    max_stamp_age_s: 0.5                   # 指令时间戳最大年龄，秒；每次输出都会复查。
+    future_tolerance_s: 0.05               # 允许的未来时间偏差，秒。
+    publish_frequency_hz: 30.0             # 输出频率，Hz。六个速度分量原样传递。
+    # 输入与输出必须是不同话题；参数仅允许在启动时配置。
 
 move_base_flex:
   ros__parameters:
@@ -74,54 +75,195 @@ move_base_flex:
                                  # 使用首个规划器的 cost_limit；车体余量由膨胀层提供。
     controller_frequency: 20.0    # 局部控制器计算与发布速度指令的频率 [Hz]。
 
+    # ---- 局部控制器（把"往哪走"变成速度指令）--------------------------------
+    controllers: ['mesh_controller']  # MBF 实例名；重规划节点通过此名称更新执行路径。
+    mesh_controller:
+      type: 'mesh_controller/MeshController'
+      holonomic: true          # 同时输出车体系 vx、vy、wz，允许全向底盘横移。
+      lin_vel_factor: 1.0      # 平移速度倍率；最终受 max_lin_velocity 限制。
+      ang_vel_factor: 7.0      # 转向速度倍率；最终受 max_ang_velocity 限制。
+      max_lin_velocity: 0.6    # 平面合速度上限 sqrt(vx²+vy²)，米/秒。
+      max_ang_velocity: 0.5    # 角速度上限，弧度/秒，沿用 MeshController 默认值。
+      arrival_fading: 0.5      # 距目标小于此距离时逐渐减速，米。
+
+    controller_patience: 2.0     # 单次控制步超时 [s]。
+    controller_max_retries: 4    # 控制失败重试次数。
+    dist_tolerance: 0.2          # 到达判据：与目标的位置误差容差 [m]。
+    angle_tolerance: 6.3         # 到达判据：与目标的航向误差容差 [rad]。
+    cmd_vel_ignored_tolerance: 10.0
+                                 # 机器人连续"忽略速度指令"多久后放弃 [s]。
+                                 # 卡住场景（指令非零但车身不动）就是靠它最终 ABORT，
+                                 # 调小能更快失败退出，但治标不治本。
+
     mesh_map:
-      global_frame: 'map' # 网格、路径、代价使用的坐标系；必须与 move_base_flex.global_frame 一致。
+      global_frame: 'map'
+      #   ↑ 网格、路径、代价使用的坐标系；必须与 move_base_flex.global_frame 一致。
       # ---- 输入与缓存 -------------------------------------------------------
-      mesh_file: 'maps/ply/map.ply' # 地图路径
+      mesh_file: 'maps/ply/map.ply'
+      #   ↑ 可通行曲面（三角形网格）的输入路径；启动时可传 mesh_map_path 覆盖。
       mesh_part: '/'
+      #   ↑ 在 HDF5/PLY 里的根部分组名。PLY 用 '/' 表示根。
       mesh_working_file: 'cache/mesh_nav.h5'
+      #   ↑ 工作缓存：网格 + 各层算出来的逐顶点/逐边代价。启动时可传
+      #     mesh_map_working_path 覆盖。它只是缓存，不是源地图；
+      #     参数或 PLY 一变就必须重算（见文件头《缓存失效规则》）。
       mesh_working_part: 'mesh'
+      #   ↑ 写入 HDF5 时使用的网格名。
 
       # ---- 层图：哪些层参与，以及用哪一层做规划 ------------------------------
       # 处理顺序即下面的列表顺序：前面的层被后面的层当输入。
       layers:
         - border              # 网格边界
         - height_diff         # 相邻高度差（台阶/落差）
-        - static_combination  # 合成
+        # - roughness           # 局部粗糙度
+        - static_combination  # 把上面三层线性合成
         - static_inflation    # 对合成结果做膨胀
+        - obstacle            # 实时障碍点
+        - obstacle_inflation  # 对实时障碍做膨胀
+        - final               # 取 static/obstacle 两者代价的最大值
 
-      default_layer: 'static_inflation' # 规划与控制实际使用的层
+      default_layer: 'final'
+      #   ↑ 规划与控制实际使用的层。改成 'static_*' 就只用静态地图、忽略实时障碍。
 
       # ---- 各层的具体参数 ---------------------------------------------------
       height_diff:
         type: 'mesh_layers/HeightDiffLayer'
         combination_weight: 1.0
-        threshold: 0.1 # 超过此高度的落差被认为是“台阶”，不可通行
+        #   ↑ 参与 static_combination 线性合成时的权重：
+        #     vertex_cost = Σ (combination_weight × 该层 vertex_cost)
+        threshold: 0.1
+        #   ↑ 【可通行性直接相关】相邻顶点高度差超过此值 [m] 即标为**致命**，
+        #     即"台阶/落差超过 0.08 m 的地方不可通行"。调小=更保守（小台阶也挡），
+        #     调大=允许更大落差。注意这**不是**坡度阈值，坡度在建图侧。
+        # 本文件未设置 radius：计算高度差时用的邻域半径（用类默认值）。
+        # 想控制"多大范围内的落差才算台阶"，可以显式加 radius: <m>。
 
       border:
         type: 'mesh_layers/BorderLayer'
         combination_weight: 1.0
-        border_cost: 1.0 # 赋给网格边界顶点的代价
-        threshold: 0.2         # 边界代价超过此值即判致命，防止规划器把车带到地图边缘外
+        border_cost: 1.0
+        #   ↑ 赋给网格边界顶点的代价。
+        threshold: 0.2
+        #   ↑ 边界代价超过此值即判致命。当前 1.0 > 0.2 ⇒ **网格边界一律不可通行**，
+        #     作用是防止规划器把车带到地图边缘外。改小 border_cost 会让边缘变可走
+        #     （危险），改大 threshold 则等于关掉这条保护。
 
       static_combination:
-        # type: 'mesh_layers/AvgCombinationLayer' # 按照权重线性相加
-        type: 'mesh_layers/MaxCombinationLayer' # 取最大值
+        # This layer combines the three input layers by linearly combining vertex costs:
+        # -> vertex_cost = layer1.combination_weight * layer1.vertex_cost + layer2.combination_weight * layer2.vertex_cost + ...
+        # The input layers' lethal vertices are accumulated in a combined set
+        type: 'mesh_layers/AvgCombinationLayer'
+        # The `inputs` parameter determines which layers are processed by this layer.
+        # If a layer does not process inputs, this parameter can be omitted
         inputs: ['height_diff', 'border']
+        #   ↑ 汇总上面三层的代价（线性加权）与致命顶点（取并集）。
 
       static_inflation:
         # 【膨胀层——车体尺寸唯一的入口】
         type: 'mesh_layers/InflationLayer'
         inputs: ['static_combination']
         combination_weight: 1.0
-        inflation_radius: 0.8 # 外圈半径 [m]：距离致命顶点超过此值就不再产生任何代价。
-        inscribed_radius: 0.1 # 内圈半径 [m]：贴到致命顶点这么近就取"内圈代价"
-        lethal_value: .inf # 致命顶点自身的代价（由输入层传下来的 lethals）。
-        inscribed_value: 1.0 # 内圈饱和代价。必须大于 mesh_planner.cost_limit，否则内圈被当可通行。
-        repulsive_field: false # 是否改用"斥力场"式代价分布（远离障碍时代价单调下降的另一套形状）false=指数衰减
-        cost_scaling_factor: 2.2 # 两圈之间代价的指数衰减速率。
+        inflation_radius: 0.8
+        #   ↑ **外圈**半径 [m]：距离致命顶点超过此值就不再产生任何代价。
+        #     决定"障碍的影响范围有多大"——只影响代价高低，不决定能否通过。
+        inscribed_radius: 0.15
+        #   ↑ **内圈**半径 [m]：贴到致命顶点这么近就取"内圈代价"（见下），
+        #     等价于判死。**这才是决定窄通道能否通过的那个参数**，
+        #     应取车体 footprint 的**内切半径（半宽）**。
+        lethal_value: .inf
+        #   ↑ 致命顶点自身的代价（由输入层传下来的 lethals）。
+        inscribed_value: 1.0
+        #   ↑ 内圈饱和代价。**必须大于 mesh_planner.cost_limit**，否则内圈被当可通行。
+        repulsive_field: false
+        #   ↑ 是否改用"斥力场"式代价分布（远离障碍时代价单调下降的另一套形状）。
+        #     false=指数衰减，一般够用。
+        cost_scaling_factor: 2.2
+        #   ↑ 两圈之间代价的指数衰减速率。实际公式（inflation_layer.cpp）：
+        #       inscribed_radius < d ≤ inflation_radius 时
+        #           cost = inscribed_value × exp(−cost_scaling_factor × (d − inscribed_radius))
+        #       d > inflation_radius 时 cost = 0
+        #     调大 ⇒ 代价随距离下降更快、"怕障碍"的区域更薄（更贴墙走）；
+        #     调小 ⇒ 整片区域都保持较高代价（更居中走）。
 
-      edge_cost_factor: 5.0  # 代价相对几何长度在寻路中的权重，越小路线越短，越大越安全
+      obstacle:
+        # 历史只在内存中；有效观测驱动过期。以下参数修改后重启导航生效。
+        # ObstacleLayer 按帧更新；需要 STVL 历史时改为 mesh_layers/TemporalObstacleLayer。
+        type: 'mesh_layers/ObstacleLayer'
+        topic: '/dynamic_obstacles'  # 正常无障碍时也需要有效空帧；断流保持已有代价。
+        # topic: '/cloud_registered'
+        qos: 'Reliable'
+        tf_tolerance: 0.10           # TF 最长等待时间 [s]，等待后再次检查消息年龄。
+        down_axis: [0.0, 0.0, -1.0]
+        axis_frame: 'map'
+        combination_weight: 1.0
+        robot_height: 0.50          # 回波到 mesh 沿投影方向的最大距离 [m]。
+        max_obstacle_dist: 8.0       # 相对真实雷达测量原点的三维标记/清除范围 [m]。
 
-      publish_edge_weights_text: false # 调试：把每条边的代价以文字 Marker 发出来（RViz 可见）。会明显增加流量。
-      enable_layer_timer: false # 调试：把各层更新时间写 CSV，用于定位"哪一层卡住启动/更新"。
+        history_voxel_size: 0.05     # 按三维体素 + 命中面去重，保留真实回波高度 [m]。
+        clearing_mode: 'stvl'       # STVL 时间衰减；视野内没有回波不等于已确认空闲。
+        decay_model: 0             # 0 线性寿命，1 指数衰减，-1 持久保留。
+        obstacle_keep_time: 10.0    # 对应 STVL voxel_decay；线性模式最后检测后保留 10 s。
+        decay_acceleration: 0.0    # 视野加速系数 [1/s²]；箱体遮挡场景先关闭，保留绕行所需历史。
+                                   # 正值启用 STVL a*t³/6 加速，不能代替遮挡/自由空间检测。
+        max_observation_age: 0.30    # 超龄、重复、乱序帧均不修改历史 [s]；超龄日志提示检查上游积压。
+
+        # 实车：base_footprint→lidar_link 由 tf_transformer 按实测外参发布
+        # (-0.03, 0.077, 0.0601)，TF 已经描述测量原点，这里不再叠加仿真 +0.03 m。
+        sensor_frame: 'lidar_link'
+        sensor_offset_xyz: [0.0, 0.0, 0.0]  # 雷达 link 到测量原点的局部偏移 [m]。
+        min_sensor_range: 0.10
+        horizontal_fov_deg: 360.0
+        vertical_fov_min_deg: -7.0
+        vertical_fov_max_deg: 52.0
+
+        localization_reference_frame: 'odom'
+        pose_jump_translation: 0.75   # 定位平移跳变阈值 [m]，工程初值。
+        pose_jump_rotation_deg: 45.0  # 定位旋转跳变阈值 [deg]。
+        pose_jump_max_interval: 0.20  # 相邻雷达位姿跳变检查的最大间隔 [s]。
+
+      #【动态障碍膨胀层】
+      obstacle_inflation:
+        type: 'mesh_layers/InflationLayer' # 输入是 obstacle 层产生的动态障碍顶点。
+        inputs: ['obstacle'] # 只对实时障碍层进行膨胀。
+        combination_weight: 1.0 # 本层参与后续组合时的权重
+        inflation_radius: 0.60 # 动态障碍最多影响到多远，单位 m。
+        inscribed_radius: 0.30 # 动态障碍硬安全距离：车体外接半径约 0.356 m + 约 0.044 m 余量，覆盖转弯时车角。
+        lethal_value: .inf # 障碍本体代价，设置为无穷大
+        inscribed_value: 0.99 # 内圈代价
+        repulsive_field: false # 是否生成斥力向量场
+        cost_scaling_factor: 2.8 # 软膨胀区的代价衰减速度
+
+      final:
+        # 取静态与动态两张代价图里较大的那个，避免动态障碍被静态代价"稀释"。
+        type: 'mesh_layers/MaxCombinationLayer'
+        inputs: ['static_inflation', 'obstacle_inflation']
+
+      # An edge cost equals the total costs that are collected along a
+      # triangle's edge by linearly interpolating the combined vertex costs
+      # This factor defines the factor that is used for the final edge weight
+      # -> edge_weight = edge_length + edge_cost_factor * edge_cost
+      # This edge_weight is then passed to the global planner to search for
+      # the best path
+      # Note: Set this to 0.0 if you need the shortest path
+      edge_cost_factor: 5.0
+      #   ↑ 代价相对几何长度在寻路中的权重：
+      #       edge_weight = edge_length + edge_cost_factor × edge_cost
+      #     0.0 = 纯最短路径（贴着障碍抄近路，可能危险）；
+      #     越大 = 越愿意绕远以避开高代价区域。
+      #     ⚠ 这是"路径形状"的主要旋钮；它不影响能否通过，只影响绕不绕。
+
+      # debug function: enable this, for publishing text markers with edge costs
+      publish_edge_weights_text: false
+      #   ↑ 调试：把每条边的代价以文字 Marker 发出来（RViz 可见）。会明显增加流量。
+
+      # debug/development function: enable this to log the update times of changing layers to a csv file
+      enable_layer_timer: false
+      #   ↑ 调试：把各层更新时间写 CSV，用于定位"哪一层卡住启动/更新"。
+
+# 由 RViz 启动代码读取并转换为话题 remapping；不启动传感器或 URDF 发布器。
+# Fixed Frame 使用上方 global_frame，Mesh Goal 使用 goal_topic。
+meshnav_rviz:
+  ros__parameters:
+    cloud_topic: /cloud_registered
+    obstacle_topic: /dynamic_obstacles
+    robot_description_topic: /robot_description

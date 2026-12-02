@@ -11,6 +11,7 @@ FollowMeshPath::FollowMeshPath(const std::string & name, const BT::NodeConfigura
 BT::PortsList FollowMeshPath::providedPorts() {
     return {
         BT::InputPort<nav_msgs::msg::Path>("path"),
+        BT::InputPort<std::string>("controller_id"),
         BT::OutputPort<std::string>("error")
     };
 }
@@ -25,7 +26,7 @@ BT::NodeStatus FollowMeshPath::onRunning() {
     if (state == meshnav_bringup::MbfGateway::ExecState::running && !gateway->execution_active()) {
         nav_msgs::msg::Path path;
         if (!getInput("path", path) || path.poses.empty()) {
-            return failure_with(*this, "planner_failed");
+            return failure_with(*this, "controller_failed");
         }
         state = gateway->start_execution(path);
         if (state != meshnav_bringup::MbfGateway::ExecState::running) {
@@ -39,8 +40,7 @@ BT::NodeStatus FollowMeshPath::onRunning() {
         return BT::NodeStatus::SUCCESS;
     }
     if (state == meshnav_bringup::MbfGateway::ExecState::failed) {
-        const std::string reason = gateway->execution_error();
-        return failure_with(*this, reason.empty() ? "planner_failed" : reason);
+        return failure_with(*this, "controller_failed");
     }
     if (state == meshnav_bringup::MbfGateway::ExecState::dropped) {
         const auto & stop = gateway->stop_state();

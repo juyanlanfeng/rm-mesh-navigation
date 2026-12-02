@@ -26,6 +26,8 @@ add_library(${PROJECT_NAME}
   src/clearance_layer.cpp
   src/combination_layer.cpp
   src/obstacle_layer.cpp
+  src/temporal_obstacle_layer.cpp
+  src/stvl_frustum/three_dimensional_lidar_frustum.cpp
 )
 include_directories(
   include
@@ -45,7 +47,6 @@ target_link_libraries(${PROJECT_NAME}
 
 install(DIRECTORY include/
   DESTINATION include
-  PATTERN "temporal_obstacle_layer.h" EXCLUDE
 )
 
 install(TARGETS 
@@ -65,6 +66,11 @@ if (BUILD_TESTING)
     $<INSTALL_INTERFACE:include>
   )
   target_link_libraries(${PROJECT_NAME}_inflation_layer_test ${PROJECT_NAME})
+
+  ament_add_gtest(${PROJECT_NAME}_temporal_obstacle_layer_test test/temporal_obstacle_layer_test.cpp
+    TIMEOUT 120)
+  target_include_directories(${PROJECT_NAME}_temporal_obstacle_layer_test PRIVATE src)
+  target_link_libraries(${PROJECT_NAME}_temporal_obstacle_layer_test ${PROJECT_NAME})
 endif()
 
 ament_export_include_directories(include)

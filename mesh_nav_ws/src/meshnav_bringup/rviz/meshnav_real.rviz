@@ -145,11 +145,11 @@ Visualization Manager:
       Pose Color: 255; 85; 255
       Pose Style: None
       Topic:
-        Depth: 10
-        Durability Policy: Volatile
+        Depth: 1
+        Durability Policy: Transient Local
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /meshnav/global_path
+        Value: /move_base_flex/path
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
