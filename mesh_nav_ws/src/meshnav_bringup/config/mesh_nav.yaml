@@ -5,7 +5,7 @@ meshnav_launch:
     start_rviz: 'True'               # 是否打开导航 RViz。
     meshnav_rviz_config: 'meshnav_real.rviz'  # 实车视图，位于 meshnav_bringup/rviz。
 
-# 行为树导航协调节点：周期检查剩余路线，只有旧路不可通行时才重规划。
+# 行为树导航协调节点：每个 20 ms 周期都重新规划，新路径更新到正在执行的控制器。
 meshnav_navigator:
   ros__parameters:
     use_sim_time: false
@@ -15,11 +15,11 @@ meshnav_navigator:
     check_path_service: /move_base_flex/check_path_cost
     planner: mesh_planner                 # MBF 配置中的规划器实例名。
     controller: mesh_controller           # MBF 配置中的控制器实例名。
-    planner_frequency: 2.0                 # 剩余路线检查频率，Hz；0 表示只规划一次。
+    planner_frequency: 2.0                 # 保留参数。重规划不再看这个频率，每个行为树周期都会规划。
     pose_timeout: 2.0                      # MBF 位姿反馈超时，秒。
     path_progress_window: 2.0              # 沿旧路搜索连接点的距离，米。
     action_timeout: 15.0                   # 规划、检查及 action 接收超时，秒。
-    replan_patience: 15.0                  # 受阻后停车重规划的最长时间，秒。
+    replan_patience: 15.0                  # 规划器报告无路后，停车并继续规划的最长时间，秒。
     replan_retry_period: 0.5               # 重规划重试间隔，秒。
     # 状态为 ~/status（std_msgs/String，JSON）；取消为 ~/cancel（std_srvs/Trigger）。
 
@@ -69,7 +69,7 @@ move_base_flex:
     planner_max_retries: 10       # 规划失败重试次数。
     # project_path_onto_mesh: false  # 是否把路径投影回网格。false：直接用规划器输出。
 
-    planner_frequency: 2.0        # 协调器检查旧路是否可通行的频率 [Hz]；可通行不换路，0 只规划一次。
+    planner_frequency: 2.0        # MBF 规划循环参数。协调器每个行为树周期都会重新 get_path。
     path_check_step: 0.025        # 路线检查采样间距 [m]，同时检查路径点之间的线段。
     path_check_max_distance: 0.4  # 检查点到网格表面的最大投影距离 [m]，不是障碍安全间距。
                                  # 使用首个规划器的 cost_limit；车体余量由膨胀层提供。

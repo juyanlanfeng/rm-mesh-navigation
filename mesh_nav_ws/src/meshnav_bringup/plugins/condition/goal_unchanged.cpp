@@ -18,11 +18,11 @@ BT::PortsList GoalUnchanged::providedPorts() {
 
 BT::NodeStatus GoalUnchanged::tick() {
     const auto gateway = gateway_from(*this);
-    // 新目标已经在回调里取消了当前执行；这里只负责让并行节点转入停车和重规划。
-    if (gateway->goal_serial() != gateway->followed_serial()) {
-        return failure_with(*this, "goal_changed");
+    // 第一次规划成功前序列号本来就不同。新目标会清掉已规划目标，由重规划节点丢掉旧路。
+    if (gateway->goal_serial() == gateway->followed_serial() || !gateway->has_planned_goal()) {
+        return BT::NodeStatus::RUNNING;
     }
-    return BT::NodeStatus::RUNNING;
+    return failure_with(*this, "goal_changed");
 }
 
 }  // namespace meshnav_behavior_trees

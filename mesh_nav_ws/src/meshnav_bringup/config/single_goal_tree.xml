@@ -14,14 +14,16 @@
 
   追击把 goal 换成 {target_goal}、stop_distance 换成 2.6；
   补给换成 {supply_goal}；人工覆盖换成 {goal_pose_override}、stop_distance 0.01。
-  原来的 PipelineSequence、50 Hz ComputePathToPose 和 KeepRunningUntilFailure 由这棵子树替换。
+
+  每个行为树周期都重新规划。上一次规划结束后立刻再规划，新路径更新到正在执行的控制器。
+  规划还在计算时继续走当前路径。规划器报告无路后暂停执行并继续规划，直到新路成功或 replan_patience 到期。
 
   返回约定（写反会让车还没动就被判定到达）：
-    GoalUnchanged          目标未变时 RUNNING，变化超过 goal_tolerance 时 FAILURE
-    MonitorRemainingPath   剩余路线 FREE、或还在等本条路径的第一次反馈时 RUNNING；
-                           LETHAL / OUTSIDE / UNKNOWN / 反馈超时为 FAILURE。不要在畅通时返回 SUCCESS
-    FollowMeshPath         执行中 RUNNING，到达 SUCCESS，控制器失败 FAILURE
-    Parallel               只有 Follow 的 SUCCESS 代表到点；任一 FAILURE 会 halt 其余子节点
+    GoalUnchanged          还没有规划成功，或目标未变时 RUNNING；已规划后又换目标时 FAILURE
+    ReplanEveryTick        子节点顺序固定为 ComputeMeshPath、TruncatePath、FollowMeshPath。
+                           执行中 RUNNING，到达 SUCCESS，规划或控制器失败 FAILURE
+    FollowMeshPath         执行中 RUNNING，到达 SUCCESS，控制器失败 FAILURE。路径变化时更新执行
+    Parallel               只有到达是 SUCCESS；任一 FAILURE 会 halt 其余子节点
     WaitRetry              {retry_delay} 为 0 时立即 SUCCESS；不可恢复错误立即 FAILURE
 -->
 <root BTCPP_format="3" main_tree_to_execute="NavigateToPose">
@@ -30,15 +32,14 @@
             <ValidateGoal goal="{goal}" error="{nav_error}"/>
 
             <RetryRecoverable error="{nav_error}" patience_s="{patience_s}" retry_period_s="{retry_period_s}" retry_delay="{retry_delay}">
-                <Sequence name="PlanThenFollow">
-                    <ComputeMeshPath goal="{goal}" path="{raw_path}" planner_id="{planner_id}" error="{nav_error}"/>
-                    <TruncatePath input_path="{raw_path}" output_path="{path}" distance="{stop_distance}"/>
-                    <Parallel success_threshold="1" failure_threshold="1">
-                        <GoalUnchanged goal="{goal}" goal_tolerance="{goal_tolerance}" error="{nav_error}"/>
-                        <MonitorRemainingPath path="{path}" check_hz="{check_hz}" error="{nav_error}"/>
+                <Parallel success_threshold="1" failure_threshold="1">
+                    <GoalUnchanged goal="{goal}" goal_tolerance="{goal_tolerance}" error="{nav_error}"/>
+                    <ReplanEveryTick>
+                        <ComputeMeshPath goal="{goal}" path="{raw_path}" planner_id="{planner_id}" error="{nav_error}"/>
+                        <TruncatePath input_path="{raw_path}" output_path="{path}" distance="{stop_distance}"/>
                         <FollowMeshPath path="{path}" controller_id="{controller_id}" error="{nav_error}"/>
-                    </Parallel>
-                </Sequence>
+                    </ReplanEveryTick>
+                </Parallel>
 
                 <Sequence name="StopBeforeRetry">
                     <StopAndDrain error="{nav_error}"/>
@@ -86,6 +87,7 @@
             <input_port name="seconds">{retry_delay}，秒</input_port>
             <input_port name="error">不可恢复错误时直接失败</input_port>
         </Action>
+        <Control ID="ReplanEveryTick"/>
         <Control ID="RetryRecoverable">
             <input_port name="error">本轮失败原因</input_port>
             <input_port name="patience_s">从受阻开始允许停车重规划的时间，秒</input_port>

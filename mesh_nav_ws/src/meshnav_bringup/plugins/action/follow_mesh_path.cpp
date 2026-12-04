@@ -23,7 +23,7 @@ BT::NodeStatus FollowMeshPath::onStart() {
 BT::NodeStatus FollowMeshPath::onRunning() {
     auto gateway = gateway_from(*this);
     auto state = gateway->poll_execution();
-    if (state == meshnav_bringup::MbfGateway::ExecState::running && !gateway->execution_active()) {
+    if (state == meshnav_bringup::MbfGateway::ExecState::running) {
         nav_msgs::msg::Path path;
         if (!getInput("path", path) || path.poses.empty()) {
             return failure_with(*this, "controller_failed");

@@ -65,6 +65,10 @@ public:
     PlanState poll_plan(Path & path);
     void halt_plan();
 
+    // 规划器已明确报告无路。执行保持暂停，直到新路径成功或 replan_patience 到期。
+    bool execution_paused() const {return replan_deadline_.has_value();}
+
+    // 把路径交给控制器。正在执行时，新路径更新当前目标，不取消控制器。
     ExecState start_execution(const Path & path);
     ExecState poll_execution();
     void halt_execution();
@@ -87,10 +91,12 @@ private:
         PlanHandle::SharedPtr handle;
     };
 
-    void publish_status(const std::string & state, const Json & fields = Json::object());
+    void publish_status(
+        const std::string & state, const Json & fields = Json::object(), bool quiet = false);
     void stop(const std::string & state, const Json & fields = Json::object());
     void new_goal(const Pose & pose);
     void begin_replan(std::uint8_t state, std::uint32_t segment);
+    void pause_execution(std::uint32_t outcome);
     bool busy() const;
     void cancel_plan_handle(const PlanHandle::SharedPtr & handle);
     void cancel_exec_handle(const ExecHandle::SharedPtr & handle);

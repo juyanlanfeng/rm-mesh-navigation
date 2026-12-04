@@ -49,6 +49,7 @@ add_library(meshnav_bt_nodes SHARED
   plugins/action/stop_and_drain.cpp
   plugins/action/wait_retry.cpp
   plugins/condition/goal_unchanged.cpp
+  plugins/control/replan_every_tick.cpp
   plugins/control/retry_recoverable.cpp
 )
 target_compile_features(meshnav_bt_nodes PUBLIC cxx_std_17)

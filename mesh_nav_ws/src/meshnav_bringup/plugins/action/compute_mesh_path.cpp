@@ -48,6 +48,10 @@ BT::NodeStatus ComputeMeshPath::onRunning() {
         setOutput("path", path);
         return BT::NodeStatus::SUCCESS;
     }
+    // 规划器已报告无路，执行已暂停。保持 RUNNING，下个周期继续规划。
+    if (state == meshnav_bringup::MbfGateway::PlanState::waiting) {
+        return BT::NodeStatus::RUNNING;
+    }
     if (state == meshnav_bringup::MbfGateway::PlanState::failed) {
         gateway->poll_plan(path);
     }

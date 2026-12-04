@@ -13,6 +13,18 @@ namespace {
     double monotonic() {
         return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
+
+    bool same_path(const nav_msgs::msg::Path & left, const nav_msgs::msg::Path & right) {
+        if (left.header.frame_id != right.header.frame_id || left.poses.size() != right.poses.size()) {
+            return false;
+        }
+        for (std::size_t index = 0; index < left.poses.size(); ++index) {
+            if (position_distance(left.poses[index], right.poses[index]) > 1e-3) {
+                return false;
+            }
+        }
+        return true;
+    }
 }  // namespace
 
 MbfGateway::MbfGateway(const rclcpp::Node::SharedPtr & node) : node_(node) {
@@ -128,12 +140,16 @@ void MbfGateway::poll_background() {
     }
 }
 
-void MbfGateway::publish_status(const std::string & state, const Json & fields) {
+void MbfGateway::publish_status(const std::string & state, const Json & fields, bool quiet) {
     Json data = {{"state", state}, {"plans", plan_count_}};
     data.update(fields);
     std_msgs::msg::String message;
     message.data = data.dump();
     status_->publish(message);
+    if (quiet) {
+        RCLCPP_DEBUG(node_->get_logger(), "%s", message.data.c_str());
+        return;
+    }
     RCLCPP_INFO(node_->get_logger(), "%s", message.data.c_str());
 }
 
@@ -199,6 +215,29 @@ void MbfGateway::new_goal(const Pose & pose) {
     queued_target_ = pose;
     ++goal_serial_;
     stop("replacing_goal");
+}
+
+void MbfGateway::pause_execution(std::uint32_t outcome) {
+    const bool repeat = replan_deadline_.has_value();
+    if (!replan_deadline_) {
+        replan_deadline_ = monotonic() + replan_patience_;
+    }
+    if (exec_open_ || !executions_.empty()) {
+        // 让正在返回的取消结果和当前执行序号错开，避免被当成控制器失败。
+        ++sequence_;
+        for (const auto & entry : executions_) {
+            cancel_exec_handle(entry.second);
+        }
+    }
+    active_path_.reset();
+    current_pose_.reset();
+    exec_open_ = false;
+    exec_report_.reset();
+    publish_status("waiting_for_path", {
+        {"outcome", outcome},
+        {"message", "Planner reported no route; execution paused while replanning"}},
+        repeat);
+    remember_plan(PlanState::waiting, plan_error(outcome));
 }
 
 void MbfGateway::begin_replan(std::uint8_t state, std::uint32_t segment) {
@@ -303,13 +342,12 @@ MbfGateway::PlanState MbfGateway::start_plan() {
                 remember_plan(PlanState::succeeded, {});
                 return;
             }
-            if (replan_deadline_ && (result.outcome == GetPath::Result::NO_PATH_FOUND ||
+            const bool temporary = result.outcome == GetPath::Result::NO_PATH_FOUND ||
                 result.outcome == GetPath::Result::BLOCKED_START ||
-                result.outcome == GetPath::Result::BLOCKED_GOAL)) {
-                publish_status("waiting_for_path", {
-                    {"outcome", result.outcome},
-                    {"message", "Stopped; waiting for a feasible replacement route"}});
-                remember_plan(PlanState::waiting, plan_error(result.outcome));
+                result.outcome == GetPath::Result::BLOCKED_GOAL;
+            // 还没有执行过路径时，无路就是这次导航失败。已经在走或已经暂停时，停车并继续规划。
+            if (temporary && (active_path_ || replan_deadline_)) {
+                pause_execution(result.outcome);
                 return;
             }
             stop("failed", {
@@ -345,16 +383,23 @@ void MbfGateway::halt_plan() {
 }
 
 MbfGateway::ExecState MbfGateway::start_execution(const Path & path) {
-    if (exec_open_) {
-        return ExecState::running;
-    }
     if (!target_) {
         return ExecState::dropped;
     }
+    // 上一条 ExePath 还没被服务器接受时不叠下一条，下个周期再发最新路径。
+    if (exec_open_ && pending_sends_ > 0) {
+        return ExecState::running;
+    }
+    if (exec_open_ && active_path_ && same_path(*active_path_, path)) {
+        return ExecState::running;
+    }
+    const bool replacing = exec_open_;
     exec_report_.reset();
     active_path_ = path;
     path_progress_ = 0;
-    current_pose_.reset();
+    if (!replacing) {
+        current_pose_.reset();
+    }
     last_plan_ros_ = node_->now().seconds();
     ++plan_count_;
     exec_sequence_ = ++sequence_;
@@ -400,6 +445,12 @@ MbfGateway::ExecState MbfGateway::start_execution(const Path & path) {
         };
     options.result_callback = [this, epoch, sequence](const ExecHandle::WrappedResult & wrapped) {
             executions_.erase(sequence);
+            // 新路径会让 MBF 中止上一条 ExePath，控制器本身继续跑。这条结果不能当成失败。
+            const bool preempted = wrapped.result &&
+                wrapped.result->message == "Goal preempted by a new plan";
+            if (preempted) {
+                return;
+            }
             if (sequence == exec_sequence_) {
                 exec_open_ = false;
             }
@@ -412,6 +463,9 @@ MbfGateway::ExecState MbfGateway::start_execution(const Path & path) {
                 return;
             }
             const auto & result = *wrapped.result;
+            if (replan_deadline_ && result.outcome == ExePath::Result::CANCELED) {
+                return;
+            }
             const bool succeeded = wrapped.code == rclcpp_action::ResultCode::SUCCEEDED &&
                 result.outcome == ExePath::Result::SUCCESS;
             stop(succeeded ? "succeeded" : "failed", {
@@ -428,7 +482,8 @@ MbfGateway::ExecState MbfGateway::start_execution(const Path & path) {
         exec_report_ = ExecState::failed;
         return ExecState::failed;
     }
-    publish_status("following", {{"path_poses", path.poses.size()}, {"path_cost", last_plan_cost_}});
+    publish_status(
+        "following", {{"path_poses", path.poses.size()}, {"path_cost", last_plan_cost_}}, replacing);
     return ExecState::running;
 }
 

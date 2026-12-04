@@ -10,6 +10,7 @@
 #include "meshnav_bringup/goal_unchanged.hpp"
 #include "meshnav_bringup/mbf_gateway.hpp"
 #include "meshnav_bringup/monitor_remaining_path.hpp"
+#include "meshnav_bringup/replan_every_tick.hpp"
 #include "meshnav_bringup/retry_recoverable.hpp"
 #include "meshnav_bringup/stop_and_drain.hpp"
 #include "meshnav_bringup/truncate_path.hpp"
@@ -33,6 +34,7 @@ int main(int argc, char ** argv) {
         factory.registerNodeType<meshnav_behavior_trees::FollowMeshPath>("FollowMeshPath");
         factory.registerNodeType<meshnav_behavior_trees::StopAndDrain>("StopAndDrain");
         factory.registerNodeType<meshnav_behavior_trees::WaitRetry>("WaitRetry");
+        factory.registerNodeType<meshnav_behavior_trees::ReplanEveryTick>("ReplanEveryTick");
         factory.registerNodeType<meshnav_behavior_trees::RetryRecoverable>("RetryRecoverable");
 
         auto blackboard = BT::Blackboard::create();
