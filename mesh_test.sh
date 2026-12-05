@@ -1,26 +1,3 @@
-#!/usr/bin/env bash
-# MeshNav 实车一键启动：传感器/LIO/重定位/TF/点云 + MeshNav
-#
-# 用法：
-#   ./mesh_test.sh                     # 默认在机器人上启动 RViz
-#   START_RVIZ=false ./mesh_test.sh    # 关闭导航 RViz
-#   SENSOR_WS=../26_Sentry ./mesh_test.sh  # 相对路径从本脚本所在目录算起
-#
-# 启动前先删除 NAV_WS/cache 里的网格缓存，然后：
-#   1 Livox 驱动
-#   2 FAST-LIVO2
-#   3 registration（传感器工作空间，新地图）
-#   4 hnurm_uart
-#   5 tf_transformer
-#   6 hnurm_bringup test.launch.py（地面分割/pointcloud_to_laserscan/滤波）
-#   7 等 registration 进入 TRACKING 后启动 MeshNav
-#
-# 注意：
-# - 传感器/LIO/UART/TF 默认来自 SENSOR_WS，缺省是仓库旁的 27_Navigation。
-# - registration 来自 SENSOR_WS；MeshNav 来自 NAV_WS，缺省是仓库内的 mesh_nav_ws。
-# - 网格缓存是 NAV_WS/cache，对应导航 YAML 的 mesh_working_file。
-# - 每个终端都 source 各自工作空间的 install/setup.bash，不能混用。
-
 set -eu
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -29,7 +6,6 @@ NAV_WS="$(realpath -m -- "${NAV_WS:-mesh_nav_ws}")"
 ROS_SETUP="$(realpath -m -- "${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}")"
 START_RVIZ="${START_RVIZ:-true}"
 
-# 启动前清掉网格 HDF5 缓存。默认路径是本仓库 mesh_nav_ws/cache。
 cache_dir="$NAV_WS/cache"
 if [ -d "$cache_dir" ]; then
   find "$cache_dir" -mindepth 1 -delete
@@ -62,31 +38,27 @@ launch_term() {
     exec bash' meshnav-terminal "$ROS_SETUP" "$@"
 }
 
-echo "== 1/7 Livox 驱动"
+echo "== 1/8 Livox 驱动"
 launch_term "$SENSOR_WS" livox livox_ros_driver2 msg_MID360_launch.py
 sleep 4
 
-echo "== 2/7 FAST-LIVO2"
+echo "== 2/8 SUPER_LIO"
 launch_term "$SENSOR_WS" super_lio super_lio Livox_mid360.py
 sleep 4
 
-echo "== 3/7 registration（新地图）"
+echo "== 3/8 registration（新地图）"
 launch_term "$SENSOR_WS" registration registration registration.launch.py
 sleep 4
 
-echo "== 4/7 hnurm_uart"
+echo "== 4/8 hnurm_uart"
 launch_term "$SENSOR_WS" uart hnurm_uart hnurm_uart.launch.py
 sleep 4
 
-echo "== 5/7 tf_transformer"
+echo "== 5/8 tf_transformer"
 launch_term "$SENSOR_WS" tf hnurm_bringup tf_transformer.launch.py
 sleep 4
 
-echo "== 6/7 点云流"
-launch_term "$SENSOR_WS" pointcloud hnurm_bringup test.launch.py
-sleep 4
-
-echo "== 7/7 等待 registration TRACKING"
+echo "== 7/8 等待 registration TRACKING"
 # ROS 2 的 setup.bash 不是 set -u 安全的，source 期间临时关闭 nounset。
 set +u
 source "$ROS_SETUP"
@@ -113,17 +85,21 @@ print('registration status: not TRACKING (timeout)')
 sys.exit(1)
 PY
 then
-    echo "registration 未达到 TRACKING，MeshNav 未启动。"
+    echo "registration 未达到 TRACKING，PCL / MeshNav 未启动。"
     echo "确认 registration 正常后，手动执行："
     printf '  cd -- %q\n' "$NAV_WS"
     printf '  source %q\n' "$ROS_SETUP"
     echo "  source install/setup.bash"
+    echo "  ros2 launch pcl_obstacle_point_subtraction pcl_obstacle_point_subtraction.launch.py"
     echo "  ros2 launch meshnav_bringup meshnav_navigator.launch.py start_rviz:=$START_RVIZ"
     exit 1
 fi
 
-echo "== 启动 MeshNav（map->odom 已就绪）"
+echo "== 8/8 PCL + MeshNav（map->odom 已就绪）"
+launch_term "$NAV_WS" pcl pcl_obstacle_point_subtraction pcl_obstacle_point_subtraction.launch.py
+sleep 3
 launch_term "$NAV_WS" MeshNav meshnav_bringup meshnav_navigator.launch.py "start_rviz:=$START_RVIZ"
 
 echo "启动顺序已执行完成。"
-echo "导航 RViz 显示 /meshnav/global_path，启动参数 start_rviz=$START_RVIZ。"
+echo "PCL 加载 1.2M 背景后才会出 /dynamic_obstacles；以 'Loaded background' 为准。"
+echo "导航 RViz 启动参数 start_rviz=$START_RVIZ。"

@@ -88,41 +88,98 @@ move_base_flex:
       layers:
         - border              # 网格边界
         - height_diff         # 相邻高度差（台阶/落差）
-        - static_combination  # 合成
+        - static_combination  # 把上面三层线性合成
         - static_inflation    # 对合成结果做膨胀
+        - obstacle            # 实时障碍点
+        - obstacle_inflation  # 对实时障碍做膨胀
+        - final               # 取 static/obstacle 两者代价的最大值
 
-      default_layer: 'static_inflation' # 规划与控制实际使用的层
+      default_layer: 'final' # 规划与控制实际使用的层。改成 'static_inflation' 就只用静态地图、忽略实时障碍
+      # default_layer: 'static_inflation'
 
       # ---- 各层的具体参数 ---------------------------------------------------
       height_diff:
         type: 'mesh_layers/HeightDiffLayer'
         combination_weight: 1.0
-        threshold: 0.1 # 超过此高度的落差被认为是“台阶”，不可通行
+        threshold: 0.1 #【可通行性直接相关】相邻顶点高度差超过此值 [m] 则认为是台阶，不可跨越
 
       border:
         type: 'mesh_layers/BorderLayer'
         combination_weight: 1.0
         border_cost: 1.0 # 赋给网格边界顶点的代价
-        threshold: 0.2         # 边界代价超过此值即判致命，防止规划器把车带到地图边缘外
+        threshold: 0.2 # 边界代价超过此值即判致命，作用是防止规划器把车带到地图边缘外
 
       static_combination:
-        # type: 'mesh_layers/AvgCombinationLayer' # 按照权重线性相加
-        type: 'mesh_layers/MaxCombinationLayer' # 取最大值
-        inputs: ['height_diff', 'border']
+        type: 'mesh_layers/AvgCombinationLayer' # 按权重线性相加
+        inputs: ['height_diff', 'border'] # 汇总上面三层的代价（线性加权）与致命顶点（取并集）
 
       static_inflation:
         # 【膨胀层——车体尺寸唯一的入口】
         type: 'mesh_layers/InflationLayer'
         inputs: ['static_combination']
         combination_weight: 1.0
-        inflation_radius: 0.8 # 外圈半径 [m]：距离致命顶点超过此值就不再产生任何代价。
+        inflation_radius: 0.8
+        # 外圈半径 [m]：距离致命顶点超过此值就不再产生任何代价
         inscribed_radius: 0.1 # 内圈半径 [m]：贴到致命顶点这么近就取"内圈代价"
-        lethal_value: .inf # 致命顶点自身的代价（由输入层传下来的 lethals）。
-        inscribed_value: 1.0 # 内圈饱和代价。必须大于 mesh_planner.cost_limit，否则内圈被当可通行。
+        lethal_value: .inf # 致命顶点自身的代价
+        inscribed_value: 1.0 # 内圈饱和代价。**必须大于 mesh_planner.cost_limit**，否则内圈被当可通行。
         repulsive_field: false # 是否改用"斥力场"式代价分布（远离障碍时代价单调下降的另一套形状）false=指数衰减
-        cost_scaling_factor: 2.2 # 两圈之间代价的指数衰减速率。
+        cost_scaling_factor: 2.2 # 代价衰减速率
 
-      edge_cost_factor: 5.0  # 代价相对几何长度在寻路中的权重，越小路线越短，越大越安全
+      obstacle:
+        # 历史只在内存中；有效观测驱动过期。以下参数修改后重启导航生效。
+        # ObstacleLayer 按帧更新；需要 STVL 历史时改为 mesh_layers/TemporalObstacleLayer。
+        type: 'mesh_layers/ObstacleLayer'
+        # type: 'mesh_layers/TemporalObstacleLayer'
+        topic: '/dynamic_obstacles'  # 正常无障碍时也需要有效空帧；断流保持已有代价。
+        qos: 'Reliable'
+        tf_tolerance: 0.10           # TF 最长等待时间 [s]，等待后再次检查消息年龄。
+        down_axis: [0.0, 0.0, -1.0]
+        axis_frame: 'map'
+        combination_weight: 1.0
+        robot_height: 0.20          # 回波到 mesh 沿投影方向的最大距离 [m]。
+        max_obstacle_dist: 8.0       # 相对真实雷达测量原点的三维标记/清除范围 [m]。
+
+        history_voxel_size: 0.05     # 按三维体素 + 命中面去重，保留真实回波高度 [m]。
+        clearing_mode: 'stvl'       # STVL 时间衰减；视野内没有回波不等于已确认空闲。
+        decay_model: 0             # 0 线性寿命，1 指数衰减，-1 持久保留。
+        obstacle_keep_time: 3.0    # 对应 STVL voxel_decay；线性模式最后检测后保留 10 s。
+        decay_acceleration: 0.0    # 视野加速系数 [1/s²]；箱体遮挡场景先关闭，保留绕行所需历史。
+                                   # 正值启用 STVL a*t³/6 加速，不能代替遮挡/自由空间检测。
+        max_observation_age: 0.30    # 超龄、重复、乱序帧均不修改历史 [s]；超龄日志提示检查上游积压。
+
+        # 实车：base_footprint→lidar_link 由 tf_transformer 按实测外参发布
+        # (-0.03, 0.077, 0.0601)，TF 已经描述测量原点，这里不再叠加仿真 +0.03 m。
+        sensor_frame: 'odom'
+        sensor_offset_xyz: [0.0, 0.0, 0.0]  # 雷达 link 到测量原点的局部偏移 [m]。
+        min_sensor_range: 0.10
+        horizontal_fov_deg: 180.0
+        vertical_fov_min_deg: -7.0
+        vertical_fov_max_deg: 52.0
+
+        localization_reference_frame: 'odom'
+        pose_jump_translation: 0.75   # 定位平移跳变阈值 [m]，工程初值。
+        pose_jump_rotation_deg: 45.0  # 定位旋转跳变阈值 [deg]。
+        pose_jump_max_interval: 0.20  # 相邻雷达位姿跳变检查的最大间隔 [s]。
+
+      #【动态障碍膨胀层】
+      obstacle_inflation:
+        type: 'mesh_layers/InflationLayer' # 输入是 obstacle 层产生的动态障碍顶点。
+        inputs: ['obstacle'] # 只对实时障碍层进行膨胀。
+        combination_weight: 1.0 # 本层参与后续组合时的权重
+        inflation_radius: 0.80 # 动态障碍最多影响到多远，单位 m。
+        inscribed_radius: 0.30 # 动态障碍硬安全距离：车体外接半径约 0.356 m + 约 0.044 m 余量，覆盖转弯时车角。
+        lethal_value: .inf # 障碍本体代价，设置为无穷大
+        inscribed_value: 0.99 # 内圈代价
+        repulsive_field: false # 是否生成斥力向量场
+        cost_scaling_factor: 2.8 # 软膨胀区的代价衰减速度
+
+      final:
+        # 取静态与动态两张代价图里较大的那个，避免动态障碍被静态代价"稀释"。
+        type: 'mesh_layers/MaxCombinationLayer'
+        inputs: ['static_inflation', 'obstacle_inflation']
+
+      edge_cost_factor: 5.0 # 代价相对几何长度在寻路中的权重：越小路线越短，也越危险
 
       publish_edge_weights_text: false # 调试：把每条边的代价以文字 Marker 发出来（RViz 可见）。会明显增加流量。
       enable_layer_timer: false # 调试：把各层更新时间写 CSV，用于定位"哪一层卡住启动/更新"。
