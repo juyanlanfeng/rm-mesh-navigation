@@ -14,6 +14,7 @@ __pycache__/
 *.stp
 *.step
 *.step.*
+*.ply
 field/converted_rmuc2026/
 field/rebuilt_rmuc2026/*
 !field/rebuilt_rmuc2026/conversion_metadata.json
