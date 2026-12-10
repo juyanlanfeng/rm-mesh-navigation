@@ -19,7 +19,7 @@ Build the package after generating or changing the vehicle descriptions:
 
 ```bash
 source /opt/ros/humble/setup.bash
-cd /home/rainple/nav_test/meshnav_demo_ws
+cd /home/rainple/rm-mesh-navigation/mesh_nav_ws
 colcon build --packages-select pb_vehicle_adapter --symlink-install
 source install/setup.bash
 ```
@@ -38,17 +38,21 @@ already running PB simulation.
 ## MeshController 全向控制与动态重规划
 
 在上述启动入口中，RViz 的 **Mesh Goal** 发布到 `/rviz/goal_pose`，由
-`meshnav_bringup` 里的行为树节点 `meshnav_navigator` 协调 `get_path → exe_path`。
-它按导航 YAML 中的
+`meshnav_bringup` 里的 `meshnav_navigator` 协调 `get_path → exe_path`。
+它加载 `config/single_goal_tree.xml`，每 20 ms tick 一次。树里的
+`MonitorRemainingPath` 按导航 YAML 中的
 `move_base_flex.planner_frequency`（默认 2 Hz）检查当前剩余路线。**只要旧路仍可通行，
-就不调用规划器、不替换执行路径**，不比较新路是否更短或代价更低。仅在旧路阻断或
-离开网格时请求新规划；新规划返回后再次检查旧路，若已恢复可通行就丢弃新规划。
+就不调用规划器、不替换执行路径**，不比较新路是否更短或代价更低。旧路被判为阻断或
+离开网格时，立刻取消当前 ExePath，再请求新规划；新路径仍通过 ExePath 交给控制器。
+已经开始跟路之后，规划明确返回 `NO_PATH_FOUND`、`BLOCKED_START` 或 `BLOCKED_GOAL` 时，
+车保持停下并继续规划，等待上限是 `replan_patience`（15 秒）。还没有任何路径在执行时，
+第一次规划失败会立刻结束导航。
 检查会裁掉已走过的路段，并检查车到路线的连接段及路径点之间的线段；到目标附近
 也继续检查。`check_path_cost` 使用同一份 final 网格代价和首个规划器的 `cost_limit`，
 膨胀层负责车辆安全余量，检查采样间距为 `path_check_step`（默认 0.025 m）。
 `path_check_max_distance` 是到网格表面的投影容差，不是障碍物膨胀半径。
-重新点击目标会先取消旧任务；旧路不可行且重规划失败、检查服务不可用或位姿反馈
-超时时取消执行并停车。导航 YAML 的 `meshnav_navigator` 段包含服务和超时参数。
+重新点击目标会先取消旧任务。检查服务不可用、位姿反馈超时，或 `replan_patience`
+内仍没有可行路线时，取消执行并停车。导航 YAML 的 `meshnav_navigator` 段包含服务和超时参数。
 此规则不增加障碍物记忆；雷达漏检导致代价消失的问题需要另行处理。
 这些协调参数在启动时读取，修改 YAML 后重启导航。
 
@@ -133,9 +137,9 @@ them needs all of them sourced - for example:
 
 ```bash
 source /opt/ros/humble/setup.bash
-source /home/rainple/nav_test/meshnav_demo_ws/install/setup.bash   # MeshNav + this package
+source /home/rainple/rm-mesh-navigation/mesh_nav_ws/install/setup.bash   # MeshNav + this package
 source /home/rainple/nav_test/jie_3d_nav/install/setup.bash        # jie_octomap + octo_planner
-source /home/rainple/nav_test/third_party/setup_dddmr_env.sh       # DDDMR only
+source /home/rainple/rm-mesh-navigation/third_party/setup_dddmr_env.sh       # DDDMR only
 ```
 
 DDDMR map bundle (regenerate after a map or profile change).  `mapcloud` is the
@@ -158,7 +162,7 @@ DDDMR also needs its dedicated runtime environment, which patches nothing in the
 system but does apply one documented upstream fix:
 
 ```bash
-source /home/rainple/nav_test/third_party/setup_dddmr_env.sh
+source /home/rainple/rm-mesh-navigation/third_party/setup_dddmr_env.sh
 # third_party/patches/dddmr-06d50cc-actuator-type.patch - upstream 06d50cc never
 # calls configurateActuatorType(), so actuator_type_ stays indeterminate and
 # P2PMoveBase::publishVelocity() discards every trajectory.
@@ -191,7 +195,7 @@ field/.step_convert_venv/bin/python field/check_trajectory_clearance.py \
 Generate the SDF and URDF only when changing `models/pb_navigation_robot.sdf.xmacro`:
 
 ```bash
-PYTHONPATH=/home/rainple/nav_test/third_party/pb2025_python \
+PYTHONPATH=/home/rainple/rm-mesh-navigation/third_party/pb2025_python \
   python3 tools/generate_descriptions.py
 ```
 
@@ -450,7 +454,7 @@ latched publisher (the RViz displays expect `Transient Local`):
 ```bash
 ros2 run pb_vehicle_adapter pb_pcd_publisher --ros-args \
   -r __node:=floor_display_debug \
-  -p file_name:=/home/rainple/nav_test/field/converted_rmuc2026/jie_nav/rmuc2026_field_floor.pcd \
+  -p file_name:=/home/rainple/rm-mesh-navigation/field/converted_rmuc2026/jie_nav/rmuc2026_field_floor.pcd \
   -p topic:=/cloud_pcd_floor -p frame_id:=map -p period:=0.0
 ```
 

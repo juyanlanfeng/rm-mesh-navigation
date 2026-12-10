@@ -3,6 +3,10 @@ project(rmagine
     LANGUAGES CXX C
     VERSION 2.4.0)# TODO update this version when merging into main-branch
 
+# CMake >= 4 rejects cmake_policy(VERSION 3.0) inside the system jsoncpp
+# config pulled in by rmagine_ouster. Same escape hatch as pb_gazebo_sim_support.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
 option(RMAGINE_BUILD_TOOLS "Build tools" ON)
 option(RMAGINE_BUILD_TESTS "Build tests" ON)
 option(RMAGINE_BUILD_EXAMPLES "Build examples" OFF)

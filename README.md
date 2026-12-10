@@ -13,7 +13,7 @@
 快速检查所有 canonical 地图和 ROS 副本是否一致：
 
 ```bash
-cd /home/rainple/nav_test
+cd /home/rainple/rm-mesh-navigation
 python3 field/verify_rmuc_project.py
 ```
 

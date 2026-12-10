@@ -3,7 +3,7 @@
 The runtime resources and Gazebo plugin are intentionally outside this ROS
 workspace so that the existing navigation sources stay isolated from upstream
 vehicle code.  They are checked out under
-`/home/rainple/nav_test/third_party/pb2025_sources`.
+`/home/rainple/rm-mesh-navigation/third_party/pb2025_sources`.
 
 | Source | Revision | Purpose |
 | --- | --- | --- |

@@ -16,6 +16,7 @@ and runnable as a CLI for the clearance records:
 
 import argparse
 import math
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -186,8 +187,8 @@ def footprint_radii(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("urdf", nargs="?",
-                        default="/home/rainple/nav_test/meshnav_demo_ws/src/pb_vehicle_adapter/"
-                                "urdf/pb_navigation_robot.urdf")
+                        default=str(Path(__file__).resolve().parents[1]
+                                    / "urdf" / "pb_navigation_robot.urdf"))
     parser.add_argument("--json", action="store_true", help="print the full per-primitive report")
     arguments = parser.parse_args()
 

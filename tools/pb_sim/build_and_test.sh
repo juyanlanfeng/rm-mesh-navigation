@@ -9,7 +9,7 @@
 #   tools/pb_sim/build_and_test.sh
 set -o pipefail
 
-ROOT="/home/rainple/nav_test"
+ROOT="/home/rainple/rm-mesh-navigation"
 cd "$ROOT" || exit 2
 
 export ROS_HOME="${ROS_HOME:-$ROOT/log/ros_accept_home}"
@@ -20,29 +20,29 @@ export ROS_LOCALHOST_ONLY=1
 
 source /opt/ros/humble/setup.bash
 # shellcheck disable=SC1091
-source "$ROOT/meshnav_demo_ws/install/setup.bash" 2>/dev/null
+source "$ROOT/mesh_nav_ws/install/setup.bash" 2>/dev/null
 
 PACKAGES=(pb_gazebo_sim_support pb_terminal_controller pb_vehicle_adapter
           mesh_controller mesh_navigation_tutorials)
 failures=0
 
 echo "=== build: ${PACKAGES[*]} ==="
-(cd "$ROOT/meshnav_demo_ws" && \
+(cd "$ROOT/mesh_nav_ws" && \
   colcon build --symlink-install --parallel-workers 2 --packages-select "${PACKAGES[@]}")
 BUILD_STATUS=$?
 echo "build exit code: $BUILD_STATUS"
 [ "$BUILD_STATUS" -eq 0 ] || failures=$((failures + 1))
 
 echo "=== gtest: terminal control logic ==="
-timeout 300 "$ROOT/meshnav_demo_ws/build/pb_terminal_controller/test_terminal_logic" \
+timeout 300 "$ROOT/mesh_nav_ws/build/pb_terminal_controller/test_terminal_logic" \
   || failures=$((failures + 1))
 
 echo "=== gtest: diagnostics switches and message layout ==="
-timeout 300 "$ROOT/meshnav_demo_ws/build/pb_gazebo_sim_support/test_diagnostics_logic" \
+timeout 300 "$ROOT/mesh_nav_ws/build/pb_gazebo_sim_support/test_diagnostics_logic" \
   || failures=$((failures + 1))
 
 echo "=== pytest: pb_vehicle_adapter ==="
-(cd "$ROOT/meshnav_demo_ws/src/pb_vehicle_adapter" && timeout 300 python3 -m pytest test -q) \
+(cd "$ROOT/mesh_nav_ws/src/pb_vehicle_adapter" && timeout 300 python3 -m pytest test -q) \
   || failures=$((failures + 1))
 
 echo "=== pytest: tools/pb_sim ==="

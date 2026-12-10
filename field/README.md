@@ -5,9 +5,8 @@
 `STP → mesh` 和 `PCD → mesh`。原始模型与转换产物**不纳入
 git**,详见下文[资源文件说明](#资源文件说明)。
 
-本文的 MeshNav 启动步骤使用 `/home/rainple/nav_test_fix/mesh_navigation_tutorials`
-这个 ROS 2 工作空间：源码在其 `src/` 下，地图预览入口在工作空间的 `launch/` 下，
-构建与环境加载都从该工作空间执行。
+本文只说明离线转换和几何预检，不包含无仿真的地图预览启动步骤。仿真入口仍在
+`mesh_navigation_tutorials_sim`、`pb_gazebo_sim_support` 和 `pb_vehicle_adapter`。
 
 ## 代码与文档清单
 
@@ -26,8 +25,6 @@ git**,详见下文[资源文件说明](#资源文件说明)。
 | `test_pcd_to_nav_mesh.py` | 测试:PCD 解析、降采样与分层 mesh |
 | `test_conversion_metadata.py` | 测试:干净重建后的 metadata 闭环与兼容性 |
 | `test_verify_rmuc_project.py` | 测试:H5 与几何/参数输入的新鲜度判定 |
-| `../mesh_navigation_tutorials/launch/meshnav_map_test.launch.py` | 无仿真的 MeshNav 地图预览入口 |
-| `../mesh_navigation_tutorials/src/mesh_navigation_tutorials/scripts/` | 原始 PCD 显示与仅规划工具 |
 | `requirements-conversion.txt` | 转换脚本的 Python 依赖 |
 | `RMUC2026_step_report.json` | STP 转换报告(元数据) |
 
@@ -49,7 +46,7 @@ git**,详见下文[资源文件说明](#资源文件说明)。
 
 ```bash
 # 从项目根目录执行，确保下面的相对路径一致
-cd /home/rainple/nav_test_fix
+cd /home/rainple/rm-mesh-navigation
 
 # 1. 建立虚拟环境并安装依赖
 uv venv --python /usr/bin/python3 field/.step_convert_venv
@@ -94,14 +91,13 @@ field/.step_convert_venv/bin/python field/build_multilevel_nav_mesh.py \
 
 以上参数是示例，坡度、机器人净高和连通面筛选阈值应按车辆及场地设置。
 新场地不要启用 `--rmuc2026-profile`，它包含旧场地的专用区域。
-`*_slope_candidates.ply` 仅供诊断，MeshNav 应使用上面单独构建的 PLY；
-后文的地图预览入口可通过 `mesh_map_path` 加载它。
+`*_slope_candidates.ply` 仅供诊断，MeshNav 应使用上面单独构建的 PLY。
 
 转换器同时生成 `gazebo/models/rmuc2026_field/` 和
 `gazebo/worlds/rmuc2026_field.sdf`。可先在 Gazebo 中单独检查场地显示和碰撞：
 
 ```bash
-cd /home/rainple/nav_test_fix
+cd /home/rainple/rm-mesh-navigation
 IGN_GAZEBO_RESOURCE_PATH="$PWD/field/converted_rmuc2027/gazebo/models${IGN_GAZEBO_RESOURCE_PATH:+:$IGN_GAZEBO_RESOURCE_PATH}" \
   ign gazebo field/converted_rmuc2027/gazebo/worlds/rmuc2027_field.sdf
 ```
@@ -121,7 +117,7 @@ IGN_GAZEBO_RESOURCE_PATH="$PWD/field/converted_rmuc2027/gazebo/models${IGN_GAZEB
 后，可检查生成资源、ROS 副本、导航报告和缓存时间是否一致：
 
 ```bash
-cd /home/rainple/nav_test_fix
+cd /home/rainple/rm-mesh-navigation
 field/.step_convert_venv/bin/python field/verify_rmuc_project.py \
   --base field/converted_rmuc2026 \
   --workspace mesh_navigation_tutorials \
@@ -143,7 +139,7 @@ env -u PYTHONPATH field/.step_convert_venv/bin/python -m unittest discover -s fi
 ## PCD → MeshNav 导航地图
 
 MeshNav 的 PLY 是**可行驶表面**，不是整栋建筑的外观网格：墙、柱、顶面不能作为机器人
-行走的三角面。原始 PCD 才是三维场景证据；地图测试入口会同时显示 PCD 与导航面。
+行走的三角面。原始 PCD 才是三维场景证据，导航 PLY 只保留候选可行驶面。
 这条流程不做 Poisson 封闭重建，避免凭空封住隧道口，但也无法仅凭无射线信息的点云
 自动证明每条通道可通行。生成 PLY 只是候选地图，必须检查连通性并实跑 GetPath。
 
@@ -180,7 +176,7 @@ PCL 1.12 在少数 `binary_compressed → binary` 转换中会在 `POINTS` 声�
 先检查字段、点数、边界、法向有效数和 SHA256，不生成地图：
 
 ```bash
-cd /home/rainple/nav_test_fix
+cd /home/rainple/rm-mesh-navigation
 field/.step_convert_venv/bin/python field/pcd_to_nav_mesh.py inspect \
   /path/to/map.pcd --report field/pcd_inspection.json
 ```
@@ -190,15 +186,15 @@ field/.step_convert_venv/bin/python field/pcd_to_nav_mesh.py inspect \
 
 ### 2. 生成分层 PLY
 
-本节命令中的 `field/...` 都相对于项目根目录 `/home/rainple/nav_test_fix`。
-如果当前在 `field/pcd`，先执行 `cd /home/rainple/nav_test_fix`；
+本节命令中的 `field/...` 都相对于项目根目录 `/home/rainple/rm-mesh-navigation`。
+如果当前在 `field/pcd`，先执行 `cd /home/rainple/rm-mesh-navigation`；
 否则 Bash 会把 `field/...` 错误地解释成 `field/pcd/field/...`。
 
 下面命令从 `Map_converted.pcd` 生成独立的 `guidong_v3.ply` 候选地图，
 不会覆盖前面的 `site_v2.ply`：
 
 ```bash
-cd /home/rainple/nav_test_fix
+cd /home/rainple/rm-mesh-navigation
 field/.step_convert_venv/bin/python field/pcd_to_nav_mesh.py convert \
   /home/rainple/maps/pcd/map_with_ground_processed.pcd \
   field/converted_pcd/mesh_planner/map_with_ground.ply \
@@ -257,7 +253,7 @@ field/.step_convert_venv/bin/python field/pcd_to_nav_mesh.py convert \
 `site_v2.ply`：
 
 ```bash
-cd /home/rainple/nav_test_fix
+cd /home/rainple/rm-mesh-navigation
 field/.step_convert_venv/bin/python field/check_nav_mesh_route.py \
   field/converted_pcd/mesh_planner/site_v2.ply \
   --start 4.5 -1.2 -0.48 --goal 5.2 -0.7 -0.48 \
@@ -278,104 +274,12 @@ field/.step_convert_venv/bin/python field/check_nav_mesh_route.py \
 半径去制造虚假的连通。随后对每个入口、隧道底/顶及坡道设置起终点，逐项运行
 几何预检和实际 GetPath；局部路线成功不等于跨区域连通，更不等于闭环通过。
 
-### 3. 导入 MeshNav 并在 RViz 查看路线（不启动仿真）
-
-下面只启动 MeshNav 地图服务器、原始点云显示和 RViz，不启动 Gazebo 或机器人。
-地图 PLY 可直接使用 `field` 中的绝对路径，无需复制进 ROS 包。先从当前
-`mesh_navigation_tutorials` 工作空间构建；教程包会安装顶层 `launch/` 中的
-`meshnav_map_test.launch.py`、两个辅助工具和地图预览 RViz 配置：
-
-```bash
-source /opt/ros/humble/setup.bash
-cd /home/rainple/nav_test_fix/mesh_navigation_tutorials
-colcon build --symlink-install --cmake-clean-cache --packages-up-to mesh_navigation_tutorials
-source install/setup.bash
-```
-
-先用已做过几何预检和 GetPath 的 `site_v2.ply` 复现局部路线。终端一运行：
-
-```bash
-source /opt/ros/humble/setup.bash
-source /home/rainple/nav_test_fix/mesh_navigation_tutorials/install/setup.bash
-ros2 launch mesh_navigation_tutorials meshnav_map_test.launch.py \
-  mesh_map_path:=/home/rainple/nav_test_fix/field/converted_pcd/mesh_planner/guidong_v3.ply \
-  mesh_map_working_path:=/home/rainple/nav_test_fix/mesh_navigation_tutorials/site_v2_navigation.h5 \
-  source_pcd_path:=/home/rainple/nav_test_fix/field/pcd/Map_converted.pcd \
-  publish_source_cloud:=true \
-  static_inscribed_radius:=0.15 \
-  static_inflation_radius:=0.10 \
-  height_diff_threshold:=0.10
-```
-
-这三个代价参数会分别传入 `mesh_map.static_inflation.inscribed_radius`、
-`mesh_map.static_inflation.inflation_radius` 和 `mesh_map.height_diff.threshold`。
-`mesh_map_working_path` 必须是可写的、与当前地图及参数配套的 `.h5` 文件；
-不要复用 RMUC 场地的 `rmuc2026_field.h5`。首次加载可能需要一段时间。
-
-RViz 的 `Source PCD (scene only)` 应显示墙、柱、顶面，`MeshNav surface (planning)`
-只显示可行驶候选面。两层必须重合对齐。如果转换时用了 `--scale` 或 `--translate`，
-启动时还需给出同样的 `source_cloud_scale` / `source_cloud_translate_x/y/z`；
-否则叠加视图会错位。上面的 `site_v2` 两点已通过几何预检，可在终端二下发 GetPath：
-
-```bash
-source /opt/ros/humble/setup.bash
-source /home/rainple/nav_test_fix/mesh_navigation_tutorials/install/setup.bash
-ros2 run mesh_navigation_tutorials meshnav_plan_only \
-  --start 4.5 -1.2 -0.48 \
-  --goal   5.2 -0.7 -0.48
-```
-
-这组 `site_v2` 示例在当前工作空间、上述三个代价参数下实测输出
-`PATH_READY poses=3`（2026-09-24）；旧配置曾输出 16 个路径点，点数会随参数和
-规划器版本变化。RViz 的 `GetPath result` 会显示白色路线。该进程每秒重发一次路径
-以保持显示；按 Ctrl+C 只关闭路线发布，地图服务器仍运行。
-换起终点时关闭终端二并重新执行即可。
-
-要查看当前 `goudongv2.ply`，先停止上面的地图服务，再用**另一份缓存**启动：
-
-```bash
-source /opt/ros/humble/setup.bash
-source /home/rainple/nav_test_fix/mesh_navigation_tutorials/install/setup.bash
-ros2 launch mesh_navigation_tutorials meshnav_map_test.launch.py \
-  mesh_map_path:=/home/rainple/nav_test_fix/field/converted_pcd/mesh_planner/goudongv2.ply \
-  mesh_map_working_path:=/home/rainple/nav_test_fix/mesh_navigation_tutorials/goudongv2_navigation.h5 \
-  source_pcd_path:=/home/rainple/nav_test_fix/field/pcd/Map_converted.pcd \
-  publish_source_cloud:=true \
-  static_inscribed_radius:=0.22 \
-  static_inflation_radius:=0.70 \
-  height_diff_threshold:=0.20
-```
-
-`goudongv2.ply` 目前只有转换产物，没有通过 GetPath 验收。先在它自己的导航面上
-选择起终点，分别运行第 2 节的几何预检和 `meshnav_plan_only`；不要照搬
-`site_v2` 的坐标或 `PATH_READY` 结论。
-
-这里不要点击 RViz 的 `Mesh Goal`：仓库原有面板会使用 TF 中的当前机器人位姿，并在规划成功
-后自动发送 `ExePath`。无机器人模式没有该 TF，也不应执行路径。`meshnav_plan_only` 固定使用
-显式起点且只调用 GetPath。
-
-也可以先用以下命令确认服务与显示话题：
-
-```bash
-ros2 action list | grep /move_base_flex/get_path
-ros2 topic echo --once /move_base_flex/mesh
-ros2 topic echo --once /move_base_flex/path
-```
-
-H5 缓存与 PLY 及导航参数绑定。更换 PLY、坡度/膨胀参数后必须换用新的缓存文件名，
-或先移走旧 H5，让 MeshNav 重新生成。
-`static_inscribed_radius` 应接近机器人占地内切半径，`static_inflation_radius` 应不小于它；
-`height_diff_threshold` 是地形高差致命阈值。这三个值必须按待测试机器人配置，不能为了得到一条
-路线无限缩小。若只是排查地图拓扑，可以临时减小膨胀半径做对照，但该结果不能作为通行验收。
-如果 `PATH_READY` 前报 `OUT_OF_MAP`、`BLOCKED_START`、`BLOCKED_GOAL` 或 `NO_PATH_FOUND`，
-先在 RViz 中核对坐标是否落在网格上，再核对两点是否属于同一连通面以及静态膨胀是否过大。
-
-### 4. 验收与限制
+### 3. 验收与限制
 
 先运行脚本测试：
 
 ```bash
-cd /home/rainple/nav_test_fix
+cd /home/rainple/rm-mesh-navigation
 PYTHONPATH=field field/.step_convert_venv/bin/python -m unittest \
   field/test_pcd_to_nav_mesh.py
 ```

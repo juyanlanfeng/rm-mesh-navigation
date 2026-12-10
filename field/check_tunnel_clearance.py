@@ -33,12 +33,12 @@ import trimesh
 from pb_vehicle_adapter.robot_envelope import link_poses, parse_collisions, primitive_points
 
 
-ROOT = Path("/home/rainple/nav_test")
+ROOT = Path("/home/rainple/rm-mesh-navigation")
 DEFAULT_STL = (
-    ROOT / "meshnav_demo_ws/src/mesh_navigation_tutorials-v1/mesh_navigation_tutorials_sim"
+    ROOT / "mesh_nav_ws/src/mesh_navigation_tutorials_sim"
     / "models/rmuc2026_field/meshes/rmuc2026_field_collision.stl"
 )
-DEFAULT_URDF = ROOT / "meshnav_demo_ws/src/pb_vehicle_adapter/urdf/pb_navigation_robot.urdf"
+DEFAULT_URDF = ROOT / "mesh_nav_ws/src/pb_vehicle_adapter/urdf/pb_navigation_robot.urdf"
 DEFAULT_OUT = ROOT / "field/converted_rmuc2026/tunnel_clearance"
 
 # Tracks come from the project's documented tunnel poses (doc/CONVERSION_AND_USAGE.md

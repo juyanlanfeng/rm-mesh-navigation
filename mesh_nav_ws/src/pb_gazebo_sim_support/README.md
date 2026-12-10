@@ -110,13 +110,13 @@ Turn on the diagnostic in the model (this is the explicit switch, not a global f
 then regenerate and rebuild:
 
 ```bash
-cd /home/rainple/nav_test/meshnav_demo_ws/src/pb_vehicle_adapter
-PYTHONPATH=/home/rainple/nav_test/third_party/pb2025_python python3 tools/generate_descriptions.py \
+cd /home/rainple/rm-mesh-navigation/mesh_nav_ws/src/pb_vehicle_adapter
+PYTHONPATH=/home/rainple/rm-mesh-navigation/third_party/pb2025_python python3 tools/generate_descriptions.py \
   --xmacro models/pb_navigation_robot.sdf.xmacro \
-  --robot-description-root /home/rainple/nav_test/third_party/pb2025_sources/pb2025_robot_description \
-  --resources-root /home/rainple/nav_test/third_party/pb2025_sources/rmoss_gz_resources \
+  --robot-description-root /home/rainple/rm-mesh-navigation/third_party/pb2025_sources/pb2025_robot_description \
+  --resources-root /home/rainple/rm-mesh-navigation/third_party/pb2025_sources/rmoss_gz_resources \
   --output-sdf models/pb_navigation_robot.sdf --output-urdf models/pb_navigation_robot.urdf
-cd /home/rainple/nav_test/meshnav_demo_ws && colcon build --packages-select pb_vehicle_adapter --symlink-install
+cd /home/rainple/rm-mesh-navigation/mesh_nav_ws && colcon build --packages-select pb_vehicle_adapter --symlink-install
 ```
 
 `tools/pb_sim/collect_run.sh` captures all three topics into every report
@@ -137,10 +137,10 @@ provide them.
 
 ```bash
 source /opt/ros/humble/setup.bash
-source /home/rainple/nav_test/meshnav_demo_ws/install/setup.bash
+source /home/rainple/rm-mesh-navigation/mesh_nav_ws/install/setup.bash
 # with a simulation running in the same ROS domain and Gazebo partition:
-python3 /home/rainple/nav_test/tools/pb_sim/verify_truth_source.py --seconds 6 --drive 0.2
-python3 /home/rainple/nav_test/tools/pb_sim/verify_truth_source.py --seconds 3 --pause-test
+python3 /home/rainple/rm-mesh-navigation/tools/pb_sim/verify_truth_source.py --seconds 6 --drive 0.2
+python3 /home/rainple/rm-mesh-navigation/tools/pb_sim/verify_truth_source.py --seconds 3 --pause-test
 ```
 
 The verifier checks non-zero strictly increasing stamps, 6-DOF finiteness, engine
@@ -151,7 +151,7 @@ samples or newer stamps.
 ## Build and test
 
 ```bash
-cd /home/rainple/nav_test/meshnav_demo_ws
+cd /home/rainple/rm-mesh-navigation/mesh_nav_ws
 source /opt/ros/humble/setup.bash
 colcon build --packages-select pb_gazebo_sim_support --symlink-install
 colcon test --packages-select pb_gazebo_sim_support --event-handlers console_direct+

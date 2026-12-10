@@ -23,8 +23,8 @@ obstacle_sub:
     # 背景差分后变换回 base_frame 的障碍点云，保留原始采样时间。
 
     # --- 固定背景与差分 ---
-    pcd_file_path: '/home/rainple/maps/pcd/rmuc2027_field.pcd'
-    # 当前 Gazebo 场地的静态背景 PCD，采用绝对路径；更换设备或地图时修改此项。
+    pcd_file_path: '/home/rainple/rm-mesh-navigation/mesh_nav_ws/maps/pcd/rmuc2026_field.pcd'
+    # RMUC2026 场地的静态背景 PCD。仓库里目前没有这份点云，节点启动前需要放到该路径。
     # 背景点坐标必须已与 odom_frame 对齐，单纯修改坐标系名称不会进行地图配准。
 
     distance_threshold: 0.08

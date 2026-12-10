@@ -30,9 +30,8 @@ import numpy as np
 import trimesh
 
 
-ROOT = Path("/home/rainple/nav_test")
-DEFAULT_PLY = (ROOT / "meshnav_demo_ws/src/mesh_navigation_tutorials-v1/mesh_navigation_tutorials"
-               / "maps/rmuc2026_field.ply")
+ROOT = Path("/home/rainple/rm-mesh-navigation")
+DEFAULT_PLY = ROOT / "mesh_nav_ws/maps/ply/rmuc2026_field.ply"
 DEFAULT_OUT = ROOT / "field/converted_rmuc2026/tunnel_clearance/mesh_layers_report.json"
 
 # Query points: both tunnel floors, the tunnel roofs, and reference points on the
