@@ -12,8 +12,9 @@ acceptance record.
 
 The package supplies exactly one navigation transform chain
 (`map -> odom -> base_footprint`) from Gazebo world truth and routes the selected
-stamped navigation command through a 0.5-second watchdog before it reaches
-`/robot/cmd_vel`.
+navigation command through a 0.5-second watchdog before it reaches
+`/robot/cmd_vel`. The velocity selector accepts `meshnav` and `scan`. JIE and
+DDDMR are no longer wired.
 
 Build the package after generating or changing the vehicle descriptions:
 

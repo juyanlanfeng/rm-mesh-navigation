@@ -6,6 +6,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
+    DeclareLaunchArgument,
     ExecuteProcess,
     GroupAction,
     IncludeLaunchDescription,
@@ -14,7 +15,7 @@ from launch.actions import (
 )
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, EnvironmentVariable, FindExecutable
+from launch.substitutions import Command, EnvironmentVariable, FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 import yaml
@@ -145,7 +146,7 @@ def generate_launch_description():
         output="screen",
         parameters=[{
             "use_sim_time": params["use_sim_time"],
-            "control_source": params["control_source"],
+            "control_source": LaunchConfiguration("control_source"),
             "hold_enabled": params["hold_enabled"],
             "hold_pose_topic": params["hold_pose_topic"],
             "hold_gain": params["hold_gain"],
@@ -169,19 +170,19 @@ def generate_launch_description():
             truth,
             velocity,
         ],
-        condition=IfCondition(str(params["start_sim"])),
+        condition=IfCondition(LaunchConfiguration("start_sim")),
         scoped=True,
     )
     source_switch = ExecuteProcess(
         cmd=[
             "ros2", "param", "set", "/pb_cmd_vel_adapter", "control_source",
-            str(params["control_source"]),
+            LaunchConfiguration("control_source"),
         ],
         output="screen",
-        condition=UnlessCondition(str(params["start_sim"])),
+        condition=UnlessCondition(LaunchConfiguration("start_sim")),
     )
-
     # 导航启动选项和 MBF 节点参数统一来自 mbf_mesh_nav.yaml。
+    # start_navigation:=false 时只留仿真和底盘速度选择，供其他规划器接线。
     need_rmcl = (
         str(params["spawn_rendering_sensors"]).lower() == "true"
         and (nav_options["localization"] == "rmcl_micpl"
@@ -231,13 +232,28 @@ def generate_launch_description():
             output="screen",
         )],
     )
+    navigation = GroupAction(
+        actions=[rmcl, meshnav, navigator, rviz, startup_check],
+        condition=IfCondition(LaunchConfiguration("start_navigation")),
+    )
 
     return LaunchDescription([
+        DeclareLaunchArgument(
+            "start_sim",
+            default_value=str(params["start_sim"]),
+            description="是否启动 Gazebo。false 时只切换已有仿真的速度来源。",
+        ),
+        DeclareLaunchArgument(
+            "start_navigation",
+            default_value="true",
+            description="是否启动 MeshNav。false 时只启动仿真和底盘速度选择。",
+        ),
+        DeclareLaunchArgument(
+            "control_source",
+            default_value=str(params["control_source"]),
+            description="底盘速度来源：meshnav 或 scan。",
+        ),
         simulation,
-        rmcl,
         source_switch,
-        meshnav,
-        navigator,
-        rviz,
-        startup_check,
+        navigation,
     ])

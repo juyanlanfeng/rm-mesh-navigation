@@ -3,7 +3,7 @@
 <package format="3">
   <name>pb_vehicle_adapter</name>
   <version>0.1.0</version>
-  <description>PolarBear 2025 vehicle adapter for the RMUC2026 MeshNav and JIE simulation stacks.</description>
+  <description>PolarBear 2025 vehicle adapter for the RMUC2026 MeshNav and SCAN simulation stacks.</description>
   <maintainer email="maintainers@example.invalid">nav_test maintainers</maintainer>
   <license>Apache-2.0</license>
 
@@ -33,8 +33,6 @@
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>mesh_navigation_tutorials</exec_depend>
   <exec_depend>mesh_navigation_tutorials_sim</exec_depend>
-  <exec_depend>octo_planner</exec_depend>
-  <exec_depend>jie_octomap</exec_depend>
   <exec_depend>rviz2</exec_depend>
 
   <test_depend>ament_flake8</test_depend>

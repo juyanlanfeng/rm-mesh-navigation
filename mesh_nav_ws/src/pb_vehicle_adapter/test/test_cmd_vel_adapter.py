@@ -110,25 +110,18 @@ def test_timeout_clears_command():
         node.destroy_node()
 
 
-def test_third_source_dddmr_is_defined():
-    assert "dddmr" in SOURCES
+def test_sources_are_meshnav_and_scan():
+    assert SOURCES == ("meshnav", "scan")
 
 
-def test_dddmr_selected_and_other_sources_ignored():
+def test_scan_selected_ignores_meshnav():
     node = _adapter()
     try:
-        node.set_parameters([Parameter("control_source", value="dddmr")])
-        assert node._source == "dddmr"
+        node.set_parameters([Parameter("control_source", value="scan")])
+        assert node._source == "scan"
         now = node.get_clock().now().to_msg()
-        # An unselected source must not latch a command.
-        node._meshnav_callback(_stamped(now.sec, now.nanosec))
+        node._meshnav_callback(_stamped(now.sec, now.nanosec, linear_x=0.3))
         assert node._last_command is None
-        node._jie_callback(_stamped(now.sec, now.nanosec))
-        assert node._last_command is None
-        # The selected source does.
-        node._dddmr_callback(_stamped(now.sec, now.nanosec, linear_x=0.3))
-        assert node._last_command is not None
-        assert abs(node._last_command.linear.x - 0.3) < 1.0e-9
     finally:
         node.destroy_node()
 
@@ -139,8 +132,26 @@ def test_source_switch_clears_latched_command():
         now = node.get_clock().now().to_msg()
         node._meshnav_callback(_stamped(now.sec, now.nanosec))
         assert node._last_command is not None
-        node.set_parameters([Parameter("control_source", value="dddmr")])
+        node.set_parameters([Parameter("control_source", value="scan")])
         assert node._last_command is None
+    finally:
+        node.destroy_node()
+
+
+def test_scan_twist_is_forwarded_only_when_selected():
+    node = _adapter()
+    try:
+        command = Twist()
+        command.linear.x = 0.2
+        command.linear.y = -0.1
+        node._scan_callback(command)
+        assert node._last_command is None
+        node.set_parameters([Parameter("control_source", value="scan")])
+        node._scan_callback(command)
+        assert node._last_command is not None
+        assert abs(node._last_command.linear.x - 0.2) < 1.0e-9
+        assert abs(node._last_command.linear.y + 0.1) < 1.0e-9
+        assert node._last_command.angular.z == 0.0
     finally:
         node.destroy_node()
 

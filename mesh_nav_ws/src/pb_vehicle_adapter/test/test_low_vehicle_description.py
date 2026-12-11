@@ -3,8 +3,7 @@
 Acceptance item 1 of doc/PB_LOW_CLEARANCE_VEHICLE_PLAN.md: the generated SDF and
 URDF must no longer contain the gimbal/projectile/armor superstructure, must keep
 the four wheel joints and the three sensors, must not contain dangling
-parent/child/relative_to references, and must agree with the shared profile and
-with every DDDMR cuboid.
+parent/child/relative_to references, and must agree with the shared profile.
 """
 
 import math
@@ -23,7 +22,6 @@ URDF_PATH = os.path.join(SHARE, "urdf", "pb_navigation_robot.urdf")
 PROFILE_PATH = os.path.join(SHARE, "config", "pb_vehicle_profile.yaml")
 MESH_SHARE = get_package_share_directory("mesh_navigation_tutorials")
 NAV_CONFIG_PATH = os.path.join(MESH_SHARE, "config", "mbf_mesh_nav.yaml")
-DDDMR_CONFIG_PATH = os.path.join(SHARE, "config", "dddmr_rmuc2027.yaml")
 
 REMOVED_STRUCTURE = ("gimbal", "armor", "projectile", "light", "speed_monitor", "barrel")
 WHEELS = ("front_left_wheel", "front_right_wheel", "rear_left_wheel", "rear_right_wheel")
@@ -154,40 +152,3 @@ def test_footprint_radius_matches_the_disc_model():
     # Outer ring: costs still grow towards obstacles, i.e. planning prefers the
     # corridor centre.
     assert static["inflation_radius"] > static["inscribed_radius"]
-
-
-def test_dddmr_cuboids_match_the_envelope():
-    """All five DDDMR cuboids must use the same eight corners as the envelope."""
-    profile = _profile()
-    low = profile["collision_aabb_min"]
-    high = profile["collision_aabb_max"]
-    expected = {
-        "flb": (high[0], high[1], low[2]), "frb": (high[0], low[1], low[2]),
-        "flt": (high[0], high[1], high[2]), "frt": (high[0], low[1], high[2]),
-        "blb": (low[0], high[1], low[2]), "brb": (low[0], low[1], low[2]),
-        "blt": (low[0], high[1], high[2]), "brt": (low[0], low[1], high[2]),
-    }
-    with open(DDDMR_CONFIG_PATH, encoding="utf-8") as stream:
-        data = yaml.safe_load(stream)
-    cuboids = []
-
-    def collect(node):
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key in ("flb", "frb", "flt", "frt", "blb", "brb", "blt", "brt"):
-                    if not cuboids or set(cuboids[-1]) == set(expected):
-                        cuboids.append({})
-                    cuboids[-1][key] = value
-                else:
-                    collect(value)
-        elif isinstance(node, list):
-            for item in node:
-                collect(item)
-
-    collect(data)
-    assert len(cuboids) == 5, len(cuboids)
-    for index, cuboid in enumerate(cuboids):
-        assert set(cuboid) == set(expected), index
-        for key, corner in expected.items():
-            for actual, wanted in zip(cuboid[key], corner):
-                assert math.isclose(actual, wanted, abs_tol=1.0e-3), (index, key)

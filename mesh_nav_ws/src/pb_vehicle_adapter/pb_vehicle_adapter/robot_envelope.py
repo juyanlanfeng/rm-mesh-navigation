@@ -161,9 +161,9 @@ def envelope(urdf_path):
 def footprint_radii(report):
     """Radii of the two discs that can describe the horizontal footprint.
 
-    Both MeshNav (`mesh_map.<layer>.inscribed_radius`, the disc that is made
-    lethal around every lethal vertex) and JIE (`robot_radius_xy`, an upright
-    cylinder) model the robot as a *disc*, while the vehicle is a rectangle.
+    MeshNav (`mesh_map.<layer>.inscribed_radius`, the disc that is made
+    lethal around every lethal vertex) models the robot as a disc, while the
+    vehicle is a rectangle.
     The two meaningful radii of that rectangle are:
 
     * ``inscribed`` - the largest circle that fits inside the footprint, i.e. the

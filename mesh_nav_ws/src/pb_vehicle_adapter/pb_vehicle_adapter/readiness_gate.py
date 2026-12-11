@@ -1,4 +1,4 @@
-"""Launch-time readiness gate shared by the three PB navigation entries.
+"""Launch-time readiness gate for a PB navigation entry.
 
 The gate reuses pb_preflight's own checks instead of a fixed sleep: shortly
 after the nodes are spawned it runs

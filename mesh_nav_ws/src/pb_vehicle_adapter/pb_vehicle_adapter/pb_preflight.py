@@ -1,8 +1,6 @@
-"""Read-only preflight checks for the PB three-framework simulation.
+"""Read-only preflight checks for the PB simulation.
 
     ros2 run pb_vehicle_adapter pb_preflight --framework meshnav
-    ros2 run pb_vehicle_adapter pb_preflight --framework jie
-    ros2 run pb_vehicle_adapter pb_preflight --framework dddmr
 
 Exits 0 only when every check for the requested framework passes; otherwise it
 prints each failing item and exits non-zero.  It never publishes velocity or
@@ -16,7 +14,6 @@ report (so a timeout still names the missing conditions).
 import argparse
 import sys
 import time
-from pathlib import Path
 
 from rcl_interfaces.srv import GetParameters
 from rosgraph_msgs.msg import Clock
@@ -26,8 +23,6 @@ from rclpy.node import Node
 import tf2_ros
 
 
-DDDMR_MAP_DIR = Path(__file__).resolve().parents[4] / "field" / "converted_rmuc2026" / "dddmr_nav"
-
 FRAMEWORKS = {
     "meshnav": {
         "topics": ["/odom", "/tf"],
@@ -35,28 +30,6 @@ FRAMEWORKS = {
         "nodes": ["move_base_flex"],
         "control_source": "meshnav",
         "velocity_topic": "/cmd_vel",
-    },
-    "jie": {
-        "topics": ["/odom", "/tf", "/planned_path"],
-        "actions": [],
-        "nodes": ["jie_path_node", "d1_controller"],
-        "control_source": "jie",
-        "velocity_topic": "/cmd_vel_jie",
-    },
-    "dddmr": {
-        "topics": ["/odom", "/tf", "/dddmr/mapcloud", "/dddmr/mapground"],
-        "actions": ["/p2p_move_base"],
-        # These are the node names the two DDDMR executables really create
-        # (global_planner_node and p2p_move_base_node); there is no node called
-        # p2p_move_base_node.
-        "nodes": ["global_planner", "perception_3d_global", "p2p_move_base", "perception_3d_local"],
-        "control_source": "dddmr",
-        "velocity_topic": "/pb/dddmr_cmd_vel_stamped",
-        "map_files": [
-            DDDMR_MAP_DIR / "rmuc2026_mapcloud.pcd",
-            DDDMR_MAP_DIR / "rmuc2026_mapground.pcd",
-            DDDMR_MAP_DIR / "map_manifest.yaml",
-        ],
     },
 }
 
@@ -157,13 +130,6 @@ class Preflight(Node):
             return False, "control_source is not '%s' (got: '%s')" % (expected, value)
         return True, "velocity source is '%s'" % expected
 
-    @staticmethod
-    def check_map_files(files):
-        missing = [str(path) for path in files if not path.is_file()]
-        if missing:
-            return False, "missing DDDMR map artifacts: %s" % ", ".join(missing)
-        return True, "DDDMR map artifacts present"
-
 
 def collect_results(node, spec, tf_parent, tf_child):
     """Run every check once and return [(name, ok, detail), ...]."""
@@ -175,8 +141,6 @@ def collect_results(node, spec, tf_parent, tf_child):
         ("actions",) + node.check_actions(spec["actions"]),
         ("velocity-source",) + node.check_control_source(spec["control_source"]),
     ]
-    if "map_files" in spec:
-        results.append(("map-artifacts",) + node.check_map_files(spec["map_files"]))
     return results
 
 

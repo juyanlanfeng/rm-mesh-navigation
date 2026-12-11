@@ -21,7 +21,8 @@ import rclpy
 
 
 # Supported navigation velocity sources.  Only one is forwarded at a time.
-SOURCES = ("meshnav", "jie", "dddmr")
+# scan publishes a plain Twist; meshnav publishes TwistStamped.
+SOURCES = ("meshnav", "scan")
 
 
 def _finite_twist(message: Twist) -> bool:
@@ -43,8 +44,7 @@ class CmdVelAdapter(Node):
         super().__init__("pb_cmd_vel_adapter")
         self.declare_parameter("control_source", "meshnav")
         self.declare_parameter("meshnav_topic", "/cmd_vel")
-        self.declare_parameter("jie_topic", "/pb/jie_cmd_vel_stamped")
-        self.declare_parameter("dddmr_topic", "/pb/dddmr_cmd_vel_stamped")
+        self.declare_parameter("scan_topic", "/pb/scan_cmd_vel")
         self.declare_parameter("output_topic", "/pb/cmd_vel_safe")
         self.declare_parameter("base_frames", ["base_footprint", "base_link", "chassis"])
         self.declare_parameter("timeout_s", 0.5)
@@ -100,15 +100,9 @@ class CmdVelAdapter(Node):
             20,
         )
         self.create_subscription(
-            TwistStamped,
-            self.get_parameter("jie_topic").value,
-            self._jie_callback,
-            20,
-        )
-        self.create_subscription(
-            TwistStamped,
-            self.get_parameter("dddmr_topic").value,
-            self._dddmr_callback,
+            Twist,
+            self.get_parameter("scan_topic").value,
+            self._scan_callback,
             20,
         )
         if self._hold_enabled:
@@ -154,15 +148,17 @@ class CmdVelAdapter(Node):
             return
         self._accept(message, "meshnav")
 
-    def _jie_callback(self, message: TwistStamped) -> None:
-        if self._source != "jie":
+    def _scan_callback(self, message: Twist) -> None:
+        if self._source != "scan":
             return
-        self._accept(message, "jie")
-
-    def _dddmr_callback(self, message: TwistStamped) -> None:
-        if self._source != "dddmr":
+        if not _finite_twist(message):
+            self.get_logger().warn("Dropped non-finite scan velocity command")
             return
-        self._accept(message, "dddmr")
+        stamped = TwistStamped()
+        stamped.header.stamp = self.get_clock().now().to_msg()
+        stamped.header.frame_id = "base_footprint"
+        stamped.twist = message
+        self._accept(stamped, "scan")
 
     def _pose_callback(self, message: Odometry) -> None:
         orientation = message.pose.pose.orientation

@@ -1,12 +1,8 @@
-"""Unified goal/cancel client for the PB MeshNav / JIE / DDDMR frameworks.
+"""Goal and cancel client for the PB MeshNav simulation.
 
     ros2 run pb_vehicle_adapter pb_nav_goal --framework meshnav --case smoke
-    ros2 run pb_vehicle_adapter pb_nav_goal --framework jie --x X --y Y --z Z --yaw YAW
-    ros2 run pb_vehicle_adapter pb_nav_goal --framework dddmr --case smoke
-    ros2 run pb_vehicle_adapter pb_nav_goal --framework dddmr --cancel
 
-Wraps each framework's native interface so the user does not have to hand-write
-three different action/point-topic flows.  Always uses the map frame and sim time.
+Always uses the map frame and sim time.
 """
 
 import argparse
@@ -16,26 +12,17 @@ import sys
 import time
 
 from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import PointStamped, PoseStamped
-from nav_msgs.msg import Odometry, Path
-from std_msgs.msg import Bool
+from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
 import tf2_ros
 import yaml
 
 
-FRAMEWORKS = ("meshnav", "jie", "dddmr")
+FRAMEWORKS = ("meshnav",)
 DEFAULT_RESULT_TIMEOUT = 180.0
-# Arrival tolerance per framework: the controller's own goal tolerance, so that
-# "arrived" means the controller stopped where it thinks it is done instead of
-# the vehicle passing through the tolerance circle on its way.
-#   MeshNav `mesh_controller` uses mbf's `dist_tolerance: 0.2`
-#   d1_controller uses `goal_position_tolerance: 0.1`
-DEFAULT_ARRIVAL_XY_TOLERANCE = 0.30
-ARRIVAL_XY_TOLERANCE = {"meshnav": 0.20, "jie": 0.10, "dddmr": 0.20}
 
 # --- cancellation contract (doc/PB_SLOPE_REPAIR_AND_DEPLOYMENT_PLAN.md R2) ----
 # Distinguishable results instead of a single boolean.  NO_ACTIVE_GOAL is an
@@ -68,28 +55,12 @@ FRAMEWORK_CANCEL_ACTIONS = {
     # cancelled.  Direct GetPath->ExePath runs simply report NO_ACTIVE_GOAL there.
     "meshnav": ("/move_base_flex/move_base", "/move_base_flex/get_path",
                 "/move_base_flex/exe_path"),
-    "dddmr": ("/p2p_move_base",),
-    "jie": (),  # topic-driven: no action UUID exists to observe
-}
-FRAMEWORK_COMMAND_TOPICS = {
-    "meshnav": "/cmd_vel",
-    "jie": "/cmd_vel_jie",
-    "dddmr": "/pb/dddmr_cmd_vel_stamped",
 }
 # Exit codes: 0 verified cancellation (or already finished), 3 no active goal
 # (idempotent, not a pass), 1 rejected/timed out/unverifiable.
 CANCEL_EXIT_OK = 0
 CANCEL_EXIT_FAILED = 1
 CANCEL_EXIT_NO_ACTIVE_GOAL = 3
-
-# jie_path_node subscribes to /start_point and /goal_point with
-# `QoS(1).transient_local().reliable()`; a default (volatile) publisher is
-# incompatible and every point is dropped silently, so the planner never answers.
-JIE_POINT_QOS = QoSProfile(
-    depth=1,
-    reliability=QoSReliabilityPolicy.RELIABLE,
-    durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
-)
 
 
 def _yaw_quaternion(yaw):
@@ -111,10 +82,6 @@ class NavGoal(Node):
         self.set_parameters([Parameter("use_sim_time", Parameter.Type.BOOL, True)])
         self._tf_buffer = tf2_ros.Buffer()
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
-        self._jie_goal_pub = self.create_publisher(PointStamped, "/goal_point", JIE_POINT_QOS)
-        self._jie_start_pub = self.create_publisher(PointStamped, "/start_point", JIE_POINT_QOS)
-        self._jie_start_cmd = self.create_publisher(Bool, "/start_navigation", 10)
-        self._jie_stop_cmd = self.create_publisher(Bool, "/stop_navigation", 10)
         self._paths = []
         self.result_timeout = DEFAULT_RESULT_TIMEOUT
         self.plan_only = False
@@ -342,13 +309,6 @@ class NavGoal(Node):
             % (framework,
                "".join("%02x" % byte for byte in goal_uuid) if goal_uuid else "all active goals",
                "this navigation entry only"))
-        if framework == "jie":
-            self._jie_stop_cmd.publish(Bool(data=True))
-            zero_command, stopped = self.verify_stop(timeout)
-            self.report_cancel(CANCEL_ACCEPTED, framework, None, zero_command, stopped,
-                               "topic driven entry: /stop_navigation published, no action UUID to observe")
-            return CANCEL_EXIT_OK if (zero_command and stopped) else CANCEL_EXIT_FAILED
-
         results = self.cancel_actions(FRAMEWORK_CANCEL_ACTIONS[framework], goal_uuid, timeout)
         for action, (outcome, detail) in sorted(results.items()):
             self.get_logger().info("cancel %s -> %s (%s)" % (action, outcome, detail))
@@ -481,123 +441,6 @@ class NavGoal(Node):
         self.get_logger().info("MeshNav ExePath outcome=%d message=%s" % (result.outcome, result.message))
         return 0 if result.outcome == 0 else 1
 
-    # ---- JIE: /start_point + /goal_point, then the start command ---------
-    def run_jie(self, goal, cancel_after=0.0):
-        translation, _ = self.robot_pose()
-        if translation is None:
-            self.get_logger().error("JIE: no map -> base_footprint TF for the start point")
-            return 1
-        start = PointStamped()
-        start.header.frame_id = "map"
-        start.header.stamp = self.get_clock().now().to_msg()
-        start.point.x, start.point.y, start.point.z = translation.x, translation.y, translation.z
-        self._jie_start_pub.publish(start)
-        target = PointStamped()
-        target.header.frame_id = "map"
-        target.header.stamp = self.get_clock().now().to_msg()
-        target.point.x = goal.pose.position.x
-        target.point.y = goal.pose.position.y
-        target.point.z = goal.pose.position.z
-        self._jie_goal_pub.publish(target)
-        self.get_logger().info("JIE start=(%.2f, %.2f, %.2f) goal=(%.2f, %.2f, %.2f)"
-                               % (start.point.x, start.point.y, start.point.z,
-                                  target.point.x, target.point.y, target.point.z))
-        paths = []
-        self.create_subscription(Path, "/planned_path", lambda msg: paths.append(msg), 10)
-        deadline = time.monotonic() + DEFAULT_RESULT_TIMEOUT
-        while time.monotonic() < deadline and not paths:
-            rclpy.spin_once(self, timeout_sec=0.1)
-        if not paths:
-            self.get_logger().error("JIE: no /planned_path received")
-            return 1
-        self.get_logger().info("JIE planned path with %d poses" % len(paths[-1].poses))
-        self.save_path(paths[-1])
-        if self.plan_only:
-            return 0
-        self._jie_start_cmd.publish(Bool(data=True))
-        self.get_logger().info("JIE start command sent")
-        if cancel_after > 0.0:
-            self.spin_for(cancel_after)
-            self._jie_stop_cmd.publish(Bool(data=True))
-            zero_command, stopped = self.verify_stop()
-            self.report_cancel(CANCEL_ACCEPTED, "jie", None, zero_command, stopped,
-                               "in-process cancel: /stop_navigation published")
-            return CANCEL_EXIT_OK if (zero_command and stopped) else CANCEL_EXIT_FAILED
-        # d1_controller has no arrival topic, so completion is judged from the
-        # live map pose, exactly like the manual acceptance procedure, using the
-        # controller's own goal tolerance.
-        return 0 if self.wait_for_arrival(goal, ARRIVAL_XY_TOLERANCE["jie"]) else 1
-
-    def wait_for_arrival(self, goal, tolerance_xy=DEFAULT_ARRIVAL_XY_TOLERANCE):
-        """Wait until the vehicle really stands within `tolerance_xy` of the goal.
-
-        A plain "distance below tolerance" test declares arrival while the vehicle
-        is still driving: the first JIE tunnel run reported
-        "arrived: 0.299 m from the goal (tolerance 0.30 m)" four seconds after the
-        start command, with the vehicle still inside the tunnel.  The tolerance is
-        therefore held over several consecutive samples before the run counts as
-        arrived, so the reported final pose is the settled one.
-        """
-        deadline = time.monotonic() + self.result_timeout
-        best = None
-        settled = 0
-        while time.monotonic() < deadline:
-            translation, _rotation = self.robot_pose(timeout=1.0)
-            if translation is not None:
-                distance = math.hypot(translation.x - goal.pose.position.x,
-                                      translation.y - goal.pose.position.y)
-                best = distance if best is None else min(best, distance)
-                settled = settled + 1 if distance <= tolerance_xy else 0
-                if settled >= 3:
-                    self.get_logger().info(
-                        "arrived: %.3f m from the goal (tolerance %.2f m, settled)"
-                        % (distance, tolerance_xy))
-                    return True
-            rclpy.spin_once(self, timeout_sec=0.1)
-        self.get_logger().error("did not arrive within %.0f s (closest %.3f m, tolerance %.2f m)"
-                                % (self.result_timeout,
-                                   best if best is not None else float("nan"), tolerance_xy))
-        return False
-
-    # ---- DDDMR: /p2p_move_base PToPMoveBase action -----------------------
-    def run_dddmr(self, goal, cancel_after=0.0):
-        try:
-            from dddmr_sys_core.action import PToPMoveBase
-        except ImportError:
-            self.get_logger().error(
-                "dddmr_sys_core not found; source third_party/setup_dddmr_env.sh first")
-            return 1
-        from rclpy.action import ActionClient
-
-        client = ActionClient(self, PToPMoveBase, "/p2p_move_base")
-        if not client.wait_for_server(timeout_sec=15.0):
-            self.get_logger().error("DDDMR /p2p_move_base action server unavailable")
-            return 1
-        request = PToPMoveBase.Goal()
-        request.target_pose = goal
-        request.target_value = 0.0
-        future = client.send_goal_async(request)
-        rclpy.spin_until_future_complete(self, future, timeout_sec=30.0)
-        handle = future.result()
-        if handle is None or not handle.accepted:
-            self.get_logger().error("DDDMR goal rejected")
-            return 1
-        if cancel_after > 0.0:
-            self.spin_for(cancel_after)
-            uuid = tuple(handle.goal_id.uuid) if getattr(handle, "goal_id", None) else None
-            outcome, detail = self.cancel_handle(handle, "DDDMR PToPMoveBase")
-            zero_command, stopped = self.verify_stop()
-            self.report_cancel(outcome, "dddmr", uuid, zero_command, stopped, detail)
-            if outcome in (CANCELED, ALREADY_TERMINAL) and zero_command and stopped:
-                return CANCEL_EXIT_OK
-            return CANCEL_EXIT_FAILED
-        result = self.await_result(handle, self.result_timeout, "DDDMR PToPMoveBase")
-        if result is None:
-            return 1
-        # DDDMR: SUCCESS = 1, not 0.
-        self.get_logger().info("DDDMR status=%d result=%s" % (result.status, result.result))
-        return 0 if result.status == 1 else 1
-
 
 def _parse_uuid(text):
     """Parse a goal UUID from 32 hex characters or 16 comma-separated bytes."""
@@ -642,7 +485,7 @@ def _build_parser():
     )
     parser.add_argument(
         "--plan-only", action="store_true",
-        help="stop after planning: MeshNav skips ExePath, JIE skips /start_navigation",
+        help="stop after planning: MeshNav skips ExePath",
     )
     parser.add_argument(
         "--path-out", help="write the planned path (map frame) to this CSV file",
@@ -698,12 +541,7 @@ def run_cli(args, node):
     goal.pose.orientation.z, goal.pose.orientation.w = qz, qw
 
     node.log_pose("start pose")
-    if args.framework == "meshnav":
-        status = node.run_meshnav(goal, args.cancel_after)
-    elif args.framework == "jie":
-        status = node.run_jie(goal, args.cancel_after)
-    else:
-        status = node.run_dddmr(goal, args.cancel_after)
+    status = node.run_meshnav(goal, args.cancel_after)
     node.log_pose("final pose")
     return status
 
