@@ -23,6 +23,8 @@ MbfGateway::MbfGateway(const rclcpp::Node::SharedPtr & node) : node_(node) {
         "exe_path_action", "/move_base_flex/exe_path");
     const auto check_service = node_->declare_parameter<std::string>(
         "check_path_service", "/move_base_flex/check_path_cost");
+    scan_path_topic_ = node_->declare_parameter<std::string>(
+        "scan_path_topic", "/sentry_scan/task/path_in");
     planner_name_ = node_->declare_parameter<std::string>("planner", "mesh_planner");
     controller_name_ = node_->declare_parameter<std::string>("controller", "mesh_controller");
     planner_frequency_ = node_->declare_parameter<double>("planner_frequency", 2.0);
@@ -47,6 +49,7 @@ MbfGateway::MbfGateway(const rclcpp::Node::SharedPtr & node) : node_(node) {
     planner_ = rclcpp_action::create_client<GetPath>(node_, get_path_action);
     controller_ = rclcpp_action::create_client<ExePath>(node_, exe_path_action);
     path_checker_ = node_->create_client<CheckPath>(check_service);
+    scan_path_ = node_->create_publisher<Path>(scan_path_topic_, 10);
     status_ = node_->create_publisher<std_msgs::msg::String>(
         "~/status", rclcpp::QoS(1).transient_local());
     goal_subscription_ = node_->create_subscription<Pose>(
@@ -228,6 +231,22 @@ std::string MbfGateway::plan_error(std::uint32_t outcome) {
     return "planner_failed";
 }
 
+void MbfGateway::publish_scan_path(const Path & path) {
+    Path message = path;
+    const auto stamp = node_->now();
+    message.header.stamp = stamp;
+    if (message.header.frame_id.empty()) {
+        message.header.frame_id = "map";
+    }
+    for (auto & pose : message.poses) {
+        if (pose.header.frame_id.empty()) {
+            pose.header.frame_id = message.header.frame_id;
+        }
+        pose.header.stamp = stamp;
+    }
+    scan_path_->publish(message);
+}
+
 void MbfGateway::remember_plan(PlanState state, std::string error) {
     plan_open_ = false;
     plan_report_ = state;
@@ -295,6 +314,7 @@ MbfGateway::PlanState MbfGateway::start_plan() {
             if (wrapped.code == rclcpp_action::ResultCode::SUCCEEDED &&
                 result.outcome == GetPath::Result::SUCCESS && !result.path.poses.empty()) {
                 plan_path_ = result.path;
+                publish_scan_path(plan_path_);
                 planned_goal_ = target_ ? *target_ : result.path.poses.back();
                 has_planned_goal_ = true;
                 followed_serial_ = goal_serial_;

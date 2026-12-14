@@ -128,8 +128,8 @@ def main():
                     "link_target": os.readlink(target) if target.is_symlink() else None,
                 })
         # Deliberately hash the configuration the runs depend on.
-        for name in ("mesh_nav_ws/maps/ply/rmuc2026_field.h5",
-                     "mesh_nav_ws/maps/ply/rmuc2026_field.ply"):
+        for name in ("mesh_nav_ws/maps/ply/rmuc2027.h5",
+                     "mesh_nav_ws/maps/ply/rmuc2027.ply"):
             path = ROOT / name
             if path.is_file():
                 manifest.setdefault("runtime_assets", []).append({

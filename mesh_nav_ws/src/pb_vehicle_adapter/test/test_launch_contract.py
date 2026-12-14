@@ -34,9 +34,14 @@ def test_meshnav_starts_simulation_only_when_asked():
     assert "dddmr" not in text
 
 
-def test_scan_reuses_the_simulation_and_selects_its_velocity_source():
+def test_scan_keeps_meshnav_and_diverts_its_velocity():
     text = _read("scan_pb_sim")
-    assert '"start_navigation": "false"' in text
+    assert '"start_navigation": "true"' in text
     assert '"control_source": "scan"' in text
+    assert '"cmd_vel_topic": "/cmd_vel_temp"' in text
+    assert '"navi_mode": "3"' in text
+    assert '"live_sim": "true"' in text
+    assert '"sensor_pose_topic": ""' in text
+    assert '"sensor_frame": "front_mid360"' in text
     assert "jie" not in text
     assert "dddmr" not in text

@@ -95,6 +95,7 @@ private:
     void cancel_plan_handle(const PlanHandle::SharedPtr & handle);
     void cancel_exec_handle(const ExecHandle::SharedPtr & handle);
     void remember_plan(PlanState state, std::string error);
+    void publish_scan_path(const Path & path);
     static std::string plan_error(std::uint32_t outcome);
 
     rclcpp::Node::SharedPtr node_;
@@ -113,6 +114,8 @@ private:
     rclcpp_action::Client<ExePath>::SharedPtr controller_;
     rclcpp::Client<CheckPath>::SharedPtr path_checker_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_;
+    rclcpp::Publisher<Path>::SharedPtr scan_path_;
+    std::string scan_path_topic_;
     rclcpp::Subscription<Pose>::SharedPtr goal_subscription_;
     rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr cancel_service_;
 

@@ -1,7 +1,8 @@
-"""Start the PB simulation and connect SCAN-Planner to its existing topics.
+"""Start the PB simulation and connect the current SCAN-Planner branch.
 
-This file only selects topics, frames, sim time, and the chassis velocity
-source. SCAN planner and controller parameters stay at their current defaults.
+MeshNav keeps its full planning chain and publishes the path. Its velocity
+goes to /cmd_vel_temp. SCAN reads the simulation odometry and cloud, follows
+that path, and is the only source allowed to drive the chassis.
 """
 
 import os
@@ -34,8 +35,9 @@ def generate_launch_description():
                 os.path.join(pb_share, "launch", "meshnav_pb_sim.launch.py")),
             launch_arguments={
                 "start_sim": start_sim,
-                "start_navigation": "false",
+                "start_navigation": "true",
                 "control_source": "scan",
+                "cmd_vel_topic": "/cmd_vel_temp",
             }.items(),
         ),
         IncludeLaunchDescription(
@@ -44,9 +46,15 @@ def generate_launch_description():
             launch_arguments={
                 "live_sim": "true",
                 "use_sim_time": "true",
+                "navi_mode": "3",
+                # MeshNav 路径和 /odom 都以 base_footprint 为高度基准。
+                "body_height": "0.0",
                 "odom_topic": "/odom",
                 "velocity_topic": "/odom",
+                "velocity_frame": "odom",
                 "cloud_topic": "/cloud",
+                # 仿真没有 Super-LIO 的雷达里程计，射线原点改由 TF 查询。
+                "sensor_pose_topic": "",
                 "planning_frame": "odom",
                 "body_frame": "base_footprint",
                 "sensor_frame": "front_mid360",

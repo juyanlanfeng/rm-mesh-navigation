@@ -15,7 +15,13 @@ from launch.actions import (
 )
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, EnvironmentVariable, FindExecutable, LaunchConfiguration
+from launch.substitutions import (
+    Command,
+    EnvironmentVariable,
+    FindExecutable,
+    LaunchConfiguration,
+    PythonExpression,
+)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 import yaml
@@ -196,6 +202,7 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(os.path.join(
             mesh_share, "launch", "mbf_mesh_navigation_server_launch.py",
         )),
+        launch_arguments={"cmd_vel_topic": LaunchConfiguration("cmd_vel_topic")}.items(),
     )
     rviz = Node(
         package="rviz2",
@@ -231,6 +238,9 @@ def generate_launch_description():
             ],
             output="screen",
         )],
+        condition=IfCondition(PythonExpression([
+            "'", LaunchConfiguration("control_source"), "' == 'meshnav'",
+        ])),
     )
     navigation = GroupAction(
         actions=[rmcl, meshnav, navigator, rviz, startup_check],
@@ -252,6 +262,11 @@ def generate_launch_description():
             "control_source",
             default_value=str(params["control_source"]),
             description="底盘速度来源：meshnav 或 scan。",
+        ),
+        DeclareLaunchArgument(
+            "cmd_vel_topic",
+            default_value="/cmd_vel",
+            description="MeshNav 速度输出。单独运行时为 /cmd_vel，和 SCAN 同开时为 /cmd_vel_temp。",
         ),
         simulation,
         source_switch,

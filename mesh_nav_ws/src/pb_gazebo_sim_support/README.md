@@ -29,7 +29,7 @@ SDF parameters (all optional except the link):
 | `link_name` | `chassis` | chassis link to measure |
 | `model_name` | `""` | only needed when the plugin is attached to the world |
 | `topic` | `/pb_sim/chassis_truth` | Gazebo transport topic |
-| `world_frame` | `rmuc2026_field` | `frame_id` of the pose |
+| `world_frame` | `rmuc2027_field` | `frame_id` of the pose |
 | `child_frame` | `chassis` | `child_frame_id` of the twist |
 | `publish_period_s` | `0.0` | 0 publishes every step; `0.01` = 100 Hz |
 

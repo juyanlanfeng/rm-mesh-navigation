@@ -23,7 +23,7 @@
 //   <model_name>         model to scope the search to, only needed when the
 //                        plugin is attached to the world               ("")
 //   <topic>              Gazebo transport topic   (/pb_sim/chassis_truth)
-//   <world_frame>        frame_id for the pose        (rmuc2026_field)
+//   <world_frame>        frame_id for the pose        (rmuc2027_field)
 //   <child_frame>        child_frame_id for the twist         (chassis)
 //   <publish_period_s>   0 publishes every step, > 0 throttles        (0.0)
 
@@ -93,7 +93,7 @@ public:
   std::string linkName{"chassis"};
 
   /// \brief Message frame ids.
-  std::string worldFrame{"rmuc2026_field"};
+  std::string worldFrame{"rmuc2027_field"};
   std::string childFrame{"chassis"};
 
   /// \brief 0 = publish every step.

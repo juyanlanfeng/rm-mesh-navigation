@@ -15,11 +15,10 @@
 #              --max-slope-deg 55.0     # ← 可通行坡面角度
 #              --robot-height-m 0.225   # ← 净空
 #              --hit-merge-m 0.012
-#      已烧进当前地图的值记录在：
-#          field/converted_rmuc2026/mesh_planner/rmuc2026_field.multilevel.json
-#          (max_slope_deg=55.0, robot_height_m=0.225, nonmanifold_edges=0)
-#      ⚠ 55° 是刻意选的：RMUC 两道坡各有 52.5° 的过渡带，把上限收到 50° 或 35°
-#        会把这条过渡带整段抹掉，坡就断了。**不要为了"更保守"而下调它。**
+#      当前仿真地图是 mesh_nav_ws/maps/ply/rmuc2027.ply，背景点云是
+#      mesh_nav_ws/maps/pcd/rmuc2027.pcd。2027 转换记录在
+#      field/converted_rmuc2027/conversion_metadata.json。
+#      坡度上限和净空已经烧进这份 PLY，运行时不能改。
 #
 # 【缓存失效规则】以下任一变化后，旧的 <map>.h5 必须删除并重算，否则你会拿到
 # 一张与新参数不匹配的层缓存，表现为"改了参数但行为没变"：
@@ -44,7 +43,7 @@
 # 仅供启动文件读取的导航选项；meshnav_launch 不是 ROS 节点。
 meshnav_launch:
   ros__parameters:
-    map_name: 'rmuc2026_field'       # RMCL 地图名；对应 maps/ply/<名称>.ply。
+    map_name: 'rmuc2027'             # RMCL 地图名；对应 maps/ply/<名称>.ply。
     localization: 'ground_truth'     # 定位方式：ground_truth 或 rmcl_micpl。
     obstacle_segmentation: 'rmcl_seg'  # 障碍点云来源：none、ground_truth 或 rmcl_seg。
     start_rviz: 'True'               # 是否打开导航 RViz。
@@ -57,6 +56,7 @@ meshnav_navigator:
     goal_topic: '/rviz/goal_pose'       # RViz Mesh Goal 发布的目标位姿。
     get_path_action: '/move_base_flex/get_path'  # 全局规划 action。
     exe_path_action: '/move_base_flex/exe_path'  # 路径执行 action。
+    scan_path_topic: '/sentry_scan/task/path_in'  # 规划成功后把 nav_msgs/Path 发给 SCAN。
     check_path_service: "/move_base_flex/check_path_cost"  # 使用实时 final 代价检查旧路。
     pose_timeout: 2.0                # 控制器位姿反馈最长允许间隔，秒（墙钟）；过期停车。
     path_progress_window: 2.0        # 每次从上次进度向前搜索的路径长度，米；防止交叉处跳段。
@@ -125,7 +125,7 @@ move_base_flex:
 
     mesh_map:
       # ---- 输入与缓存 -------------------------------------------------------
-      mesh_file: '/home/rainple/rm-mesh-navigation/mesh_nav_ws/maps/ply/rmuc2026_field.ply'
+      mesh_file: '/home/rainple/rm-mesh-navigation/mesh_nav_ws/maps/ply/rmuc2027.ply'
       #   ↑ 可通行曲面（三角形网格）的输入路径；通用教程入口可传 mesh_map_path 覆盖。
       mesh_part: '/'
       #   ↑ 在 HDF5/PLY 里的根部分组名。PLY 用 '/' 表示根。

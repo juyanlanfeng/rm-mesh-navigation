@@ -56,11 +56,12 @@ def _create_actions(context):
     if working_file:
         overrides["mesh_map.mesh_working_file"] = working_file
 
+    cmd_vel_topic = LaunchConfiguration("cmd_vel_topic").perform(context)
     meshnav = Node(
         package="mbf_mesh_nav",
         executable="mbf_mesh_nav",
         name="move_base_flex",
-        remappings=[("/move_base_flex/cmd_vel", "/cmd_vel")],
+        remappings=[("/move_base_flex/cmd_vel", cmd_vel_topic)],
         parameters=parameter_files + ([overrides] if overrides else []),
     )
     return [meshnav]
@@ -75,6 +76,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "mesh_map_working_path", default_value="",
             description="HDF5 working path; empty uses mbf_mesh_nav.yaml",
+        ),
+        DeclareLaunchArgument(
+            "cmd_vel_topic", default_value="/cmd_vel",
+            description="move_base_flex 速度输出。接到 SCAN 时改为 /cmd_vel_temp。",
         ),
         OpaqueFunction(function=_create_actions),
     ])
