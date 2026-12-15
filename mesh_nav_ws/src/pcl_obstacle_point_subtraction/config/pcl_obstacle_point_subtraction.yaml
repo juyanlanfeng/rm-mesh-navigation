@@ -1,4 +1,4 @@
-# 两个节点通过同一个参数文件启动；参数类型应保持为原生 bool/double/string/数组。
+# 两个节点通过同一个参数文件启动；参数类型应保持为原生 bool/int/double/string/数组。
 # 节点名称需与 launch 中的 name 一致：obstacle_sub、cloud_tf_publisher。
 
 /**:
@@ -23,7 +23,7 @@ obstacle_sub:
     # 不是 lidar_frame。PCL 会按 map<-camera_init 变到 map 后与背景差分。
 
     output_cloud_topic: '/dynamic_obstacles'
-    # 背景差分后变换回 base_frame 的障碍点云，保留原始采样时间。
+    # 背景差分、孤立点簇过滤后变换回 base_frame 的障碍点云，保留原始采样时间。
 
     # --- 固定背景与差分 ---
     pcd_file_path: 'maps/pcd/map.pcd'
@@ -32,6 +32,15 @@ obstacle_sub:
     distance_threshold: 0.08
     # 背景匹配距离容差 [m]；扫描点距最近背景点大于此值时保留为差异点。
     # 代码传入 PCL 最近邻差分算法时会平方；此处填写实际距离，不填写距离平方。
+
+    # --- 单帧孤立点簇过滤（仅对背景差分剩余的点生效） ---
+    isolated_cluster_max_points: 2
+    # 删除点数小于或等于此值的整簇。设为 1 只删孤立单点，设为 0 关闭过滤。
+    isolated_cluster_radius: 0.15
+    # 三维邻接半径 [m]，须大于 0。半径内的点连成一簇，间接相连也算同一簇。
+    # 增大半径可保留更多稀疏障碍物，减小半径会使更多点被判为孤立点。
+
+    # --- 坐标系 ---
     odom_frame: 'odom'
     # /cloud_registered 的坐标系（FAST-LIVO2 世界系）。实车 TF 中 odom→camera_init 为静态单位变换。
     map_frame: 'map'

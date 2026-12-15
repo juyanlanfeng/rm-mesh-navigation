@@ -16,6 +16,12 @@
 #include <pcl/search/kdtree.h>
 
 #include <Eigen/Geometry>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+
+#include "pcl_obstacle_point_subtraction/isolated_cluster_filter.hpp"
 
 class ObstacleSubNode : public rclcpp::Node {
 private:
@@ -26,6 +32,8 @@ private:
 
     // 配置值统一由 launch 加载的 YAML 提供，CPP 中只保留成员及参数类型。
     double distance_threshold_;
+    unsigned int isolated_cluster_max_points_;
+    double isolated_cluster_radius_;
     double robot_radius_;
     double horizon_;
     std::string static_pcd_file_;
@@ -55,6 +63,15 @@ public:
       
         // 声明参数类型并读取 YAML 值；漏配参数时直接报告错误，不使用隐藏默认值。
         distance_threshold_ = this->declare_parameter<double>("distance_threshold");
+        const auto max_points = this->declare_parameter<std::int64_t>("isolated_cluster_max_points");
+        if (max_points < 0 || max_points > std::numeric_limits<unsigned int>::max()) {
+            throw std::invalid_argument("isolated_cluster_max_points 必须为非负整数且在 unsigned int 范围内");
+        }
+        isolated_cluster_max_points_ = static_cast<unsigned int>(max_points);
+        isolated_cluster_radius_ = this->declare_parameter<double>("isolated_cluster_radius");
+        if (!std::isfinite(isolated_cluster_radius_) || isolated_cluster_radius_ <= 0.0) {
+            throw std::invalid_argument("isolated_cluster_radius 必须为大于 0 的有限距离 [m]");
+        }
         static_pcd_file_ = this->declare_parameter<std::string>("pcd_file_path");
         input_topic_ = this->declare_parameter<std::string>("input_cloud_topic");
         output_topic_ = this->declare_parameter<std::string>("output_cloud_topic");
@@ -159,6 +176,10 @@ public:
             pcl::getPointCloudDifference(
                 cloud_in_map, distance_threshold_ * distance_threshold_, background_tree_, *obstacle_cloud_
             );
+
+        // 只在当前帧差分点之间判断连通性。全部滤除时仍然发布空帧，清除旧代价。
+        pcl_obstacle_point_subtraction::removeIsolatedClusters(
+            obstacle_cloud_, isolated_cluster_max_points_, isolated_cluster_radius_);
 
         // 点云：map->basefootprint
         // mesh的obstacle_layer中的max_obstacle_dist是以obstacle点云中心来计算的,所以obstacle点云必须变换回车体系
