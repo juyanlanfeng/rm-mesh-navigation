@@ -55,11 +55,9 @@ void sigintHandler(int)
 
 int main(int argc, char** argv)
 {
-  // Own the ROS context explicitly.  The process-wide default context is only
-  // finalized by a static destructor.  With CycloneDDS that allowed its "gc"
-  // thread to keep running while librmw_cyclonedds_cpp was being dlclose()'d,
-  // causing an intermittent SIGSEGV after an otherwise clean shutdown.
-  auto context = std::make_shared<rclcpp::Context>();
+  // Humble's TF listener executor and timed buffer lookups use the default
+  // context. Initialize it here so our signal handler still owns shutdown.
+  auto context = rclcpp::contexts::get_global_default_context();
   context->init(argc, argv);
 
   // Keep every ROS entity in this scope.  They must be destroyed while the
@@ -72,14 +70,9 @@ int main(int argc, char** argv)
     const double cache_time = node->declare_parameter("tf_cache_time", 10.0);
 
     TFPtr tf_buffer_ptr = std::make_shared<TF>(node->get_clock(), tf2::durationFromSec(cache_time));
-    // Bind TF subscriptions to the same explicitly-owned node/context.  The
-    // one-argument constructor creates a hidden node on the global context.
-    tf2_ros::TransformListener tf_listener(*tf_buffer_ptr, node, false);
-    // TF callbacks are serviced by the MultiThreadedExecutor below.  Tell
-    // tf2 that another executor thread can continue filling the buffer while
-    // an action thread waits in canTransform(..., timeout); otherwise tf2
-    // rejects every non-zero-timeout robot-pose lookup immediately.
-    tf_buffer_ptr->setUsingDedicatedThread(true);
+    // Collect TF while the map and plugins are loading and while an action
+    // callback is waiting for its first robot pose.
+    tf2_ros::TransformListener tf_listener(*tf_buffer_ptr, node, true);
     RCLCPP_INFO_STREAM(node->get_logger(), "Starting mesh navigation server.");
     auto mesh_nav_srv_ptr = std::make_shared<mbf_mesh_nav::MeshNavigationServer>(tf_buffer_ptr, node);
     signal(SIGINT, sigintHandler);
@@ -111,8 +104,7 @@ int main(int argc, char** argv)
     RCLCPP_INFO_STREAM(node->get_logger(), "Navigation server stopped cleanly.");
   }
 
-  // Context::~Context performs rcl_context_fini(), which joins the DDS worker
-  // threads while their implementation library is still loaded.
+  // All nodes, executors and the TF listener thread have left scope.
   context->shutdown("mesh navigation server stopped");
   context.reset();
 
