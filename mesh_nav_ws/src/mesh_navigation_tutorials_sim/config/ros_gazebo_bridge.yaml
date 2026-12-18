@@ -41,7 +41,7 @@
 #   direction: ROS_TO_GZ
 
 # Mesh Nav publishes 'TwistStamped'
-- ros_topic_name: "/cmd_vel"
+- ros_topic_name: "/move_base_flex/cmd_vel"
   ros_type_name: "geometry_msgs/msg/TwistStamped"
   gz_topic_name: "/robot/cmd_vel"
   gz_type_name: "ignition.msgs.Twist"

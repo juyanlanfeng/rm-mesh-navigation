@@ -69,7 +69,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Best Effort
-        Value: /cloud
+        Value: /dynamic_obstacles
       Use Fixed Frame: true
     - Class: rviz_default_plugins/TF
       Enabled: true
@@ -114,7 +114,7 @@ Visualization Manager:
           History Policy: Keep Last
           Reliability Policy: Reliable
           Value: /move_base_flex/vertex_colors
-        Vertex Costs Type: static_inflation
+        Vertex Costs Type: final
         Visualization Update Rate: 10
       Enabled: true
       Geometry Topic:

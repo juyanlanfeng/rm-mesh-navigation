@@ -3,7 +3,7 @@
 <package format="3">
   <name>meshnav_bringup</name>
   <version>0.1.0</version>
-  <description>Real-robot MeshNav bringup with a behavior-tree global path publisher.</description>
+  <description>Real-robot MeshNav bringup with a behavior-tree navigator and chassis velocity adapter.</description>
   <maintainer email="3557677639@qq.com">rainple</maintainer>
   <license>Apache-2.0</license>
   <license>BSD-3-Clause</license>
@@ -14,10 +14,9 @@
   <depend>behaviortree_cpp_v3</depend>
   <depend>geometry_msgs</depend>
   <depend>mbf_msgs</depend>
-  <depend>mbf_utility</depend>
-  <depend>tf2_ros</depend>
   <depend>nav_msgs</depend>
   <depend>nlohmann-json-dev</depend>
+  <depend>rcl_interfaces</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_action</depend>
   <depend>std_msgs</depend>
@@ -28,6 +27,7 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>mbf_mesh_nav</exec_depend>
+  <exec_depend>mesh_controller</exec_depend>
   <exec_depend>mesh_layers</exec_depend>
   <exec_depend>mesh_map</exec_depend>
   <exec_depend>python3-yaml</exec_depend>

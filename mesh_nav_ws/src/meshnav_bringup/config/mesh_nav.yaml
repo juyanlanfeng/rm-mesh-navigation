@@ -1,25 +1,20 @@
 meshnav_launch:
   ros__parameters:
+    start_cmd_vel_adapter: false
     map_name: 'map'       # RMCL 地图名；对应 maps/<名称>.ply。
     start_rviz: 'True'               # 是否打开导航 RViz。
-    meshnav_rviz_config: 'meshnav.rviz'  # 实车视图，位于 meshnav_bringup/rviz。
+    meshnav_rviz_config: 'meshnav.rviz'  # 仿真视图，位于 meshnav_bringup/rviz。
 
 # 行为树导航协调节点：周期检查剩余路线，只有旧路不可通行时才重规划。
 meshnav_navigator:
   ros__parameters:
-    use_sim_time: false
-    bt_name: 'single_goal_tree.xml' # 行为树名称
+    use_sim_time: true
     goal_topic: /rviz/goal_pose            # geometry_msgs/PoseStamped；目标需与地图坐标系一致。
     get_path_action: /move_base_flex/get_path
-    exe_path_action: '/move_base_flex/exe_path'  # 路径执行 action。
-    path_topic: /meshnav/global_path       # nav_msgs/Path；交给局部规划器，不向底盘发速度。
-    global_frame: map                      # 与 MBF 相同，用 TF 把 robot_frame 变到该坐标系。
-    robot_frame: base_footprint
-    xy_goal_tolerance: 0.5                 # 到全局路径终点的距离小于该值视为到达，米。
-    stuck_timeout: 10.0                    # 位移持续小于 stuck_distance 的时间，秒。
-    stuck_distance: 0.15                   # 判定仍在前进的最小位移，米。
+    exe_path_action: /move_base_flex/exe_path
     check_path_service: /move_base_flex/check_path_cost
     planner: mesh_planner                 # MBF 配置中的规划器实例名。
+    controller: mesh_controller           # MBF 配置中的控制器实例名。
     planner_frequency: 2.0                 # 剩余路线检查频率，Hz；0 表示只规划一次。
     pose_timeout: 2.0                      # MBF 位姿反馈超时，秒。
     path_progress_window: 2.0              # 沿旧路搜索连接点的距离，米。
@@ -31,7 +26,7 @@ meshnav_navigator:
 # rviz显示设置
 meshnav_rviz:
   ros__parameters:
-    cloud_topic: /cloud_registered
+    cloud_topic: /cloud
     obstacle_topic: /dynamic_obstacles
     robot_description_topic: /robot_description
 
@@ -43,10 +38,10 @@ move_base_flex:
     robot_frame: 'base_footprint'  # 车体坐标系（贴地投影）。规划器用它查询机器人位姿。
     odom_frame: 'odom'             # 连续里程计坐标系；实车 TF: map→odom→base_link→base_footprint。
     # 实车 FAST-LIVO2 发布 /Odometry（Reliable）。MBF 只用它取速度，位姿由 TF 提供。
-    odom_topic: /lio/robo_odom/imu_fre    # Super LIO 里程计。MBF 只取速度，位姿走 TF。
+    odom_topic: /odom    # Gazebo 里程计。MBF 只取速度，位姿走 TF。
 
     # ---- 时间与到达前后行为 -------------------------------------------------
-    use_sim_time: false          # 实车使用系统时间；仿真才需要 /clock。
+    use_sim_time: true           # 仿真时间来自 /clock。
     force_stop_at_goal: true     # 到达后由 MBF 发零速度。注意：**零速度不等于有制动力**，
                                  # 力控底盘在零指令下仍会滑（本项目实测驻停漂移 1.77 m），
                                  # 需要独立的保持层来接管。
@@ -75,12 +70,32 @@ move_base_flex:
                                  # 使用首个规划器的 cost_limit；车体余量由膨胀层提供。
     controller_frequency: 20.0    # 局部控制器计算与发布速度指令的频率 [Hz]。
 
+    # ---- 局部控制器（把"往哪走"变成速度指令）--------------------------------
+    controllers: ['mesh_controller']  # MBF 实例名；重规划节点通过此名称更新执行路径。
+    mesh_controller:
+      type: 'mesh_controller/MeshController'
+      holonomic: true          # 同时输出车体系 vx、vy、wz，允许全向底盘横移。
+      lin_vel_factor: 1.0      # 平移速度倍率；最终受 max_lin_velocity 限制。
+      ang_vel_factor: 7.0      # 转向速度倍率；最终受 max_ang_velocity 限制。
+      max_lin_velocity: 0.6    # 平面合速度上限 sqrt(vx²+vy²)，米/秒。
+      max_ang_velocity: 0.5    # 角速度上限，弧度/秒，沿用 MeshController 默认值。
+      arrival_fading: 0.5      # 距目标小于此距离时逐渐减速，米。
+
+    controller_patience: 2.0     # 单次控制步超时 [s]。
+    controller_max_retries: 4    # 控制失败重试次数。
+    dist_tolerance: 0.2          # 到达判据：与目标的位置误差容差 [m]。
+    angle_tolerance: 6.3         # 到达判据：与目标的航向误差容差 [rad]。
+    cmd_vel_ignored_tolerance: 10.0
+                                 # 机器人连续"忽略速度指令"多久后放弃 [s]。
+                                 # 卡住场景（指令非零但车身不动）就是靠它最终 ABORT，
+                                 # 调小能更快失败退出，但治标不治本。
+
     mesh_map:
       global_frame: 'map' # 网格、路径、代价使用的坐标系；必须与 move_base_flex.global_frame 一致。
       # ---- 输入与缓存 -------------------------------------------------------
-      mesh_file: 'maps/ply/map.ply' # 地图路径
+      mesh_file: 'maps/ply/rmuc2027_standard.ply' # 地图路径
       mesh_part: '/'
-      mesh_working_file: 'cache/mesh_nav.h5'
+      mesh_working_file: 'maps/ply/rmuc2027_standard.h5'
       mesh_working_part: 'mesh'
 
       # ---- 层图：哪些层参与，以及用哪一层做规划 ------------------------------
@@ -148,9 +163,8 @@ move_base_flex:
                                    # 正值启用 STVL a*t³/6 加速，不能代替遮挡/自由空间检测。
         max_observation_age: 0.30    # 超龄、重复、乱序帧均不修改历史 [s]；超龄日志提示检查上游积压。
 
-        # 实车：base_footprint→lidar_link 由 tf_transformer 按实测外参发布
-        # (-0.03, 0.077, 0.0601)，TF 已经描述测量原点，这里不再叠加仿真 +0.03 m。
-        sensor_frame: 'odom'
+        # PB 的雷达测量原点已包含在固定 TF 中。
+        sensor_frame: 'front_mid360_lidar'
         sensor_offset_xyz: [0.0, 0.0, 0.0]  # 雷达 link 到测量原点的局部偏移 [m]。
         min_sensor_range: 0.10
         horizontal_fov_deg: 180.0
@@ -183,3 +197,7 @@ move_base_flex:
 
       publish_edge_weights_text: false # 调试：把每条边的代价以文字 Marker 发出来（RViz 可见）。会明显增加流量。
       enable_layer_timer: false # 调试：把各层更新时间写 CSV，用于定位"哪一层卡住启动/更新"。
+
+rviz2_meshnav:
+  ros__parameters:
+    use_sim_time: true

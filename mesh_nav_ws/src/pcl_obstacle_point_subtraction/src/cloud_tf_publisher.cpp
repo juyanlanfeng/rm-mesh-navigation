@@ -15,7 +15,7 @@
 class CloudTfPublisher : public rclcpp::Node {
 private:
     std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_; // 发布tf,用于将实时点云与pcd点云对齐
-    std::unique_ptr<tf2_ros::StaticTransformBroadcaster> lidar_tf_broadcaster_;
+    std::unique_ptr<tf2_ros::StaticTransformBroadcaster> static_tf_broadcaster_;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
 
     // 配置值统一由 launch 加载的 YAML 提供，安装外参的单位及来源见参数文件。
@@ -38,12 +38,27 @@ public:
         need_static_tf_ = this->declare_parameter<bool>("need_static_tf");
         need_odom_tf_ = this->declare_parameter<bool>("need_odom_tf");
 
-        lidar_tf_broadcaster_ = std::make_unique<tf2_ros::StaticTransformBroadcaster>(this);
+        static_tf_broadcaster_ = std::make_unique<tf2_ros::StaticTransformBroadcaster>(this);
         tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(this);
         odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
             odom_topic_, 10,
             std::bind(&CloudTfPublisher::odomCallback, this, std::placeholders::_1)
         );
+
+        // 原 Gazebo 适配器使用世界坐标作为里程计坐标，地图与 odom 重合。
+        const bool sim_time = this->get_parameter("use_sim_time").as_bool();
+        if (this->declare_parameter<bool>("publish_map_to_odom", sim_time)) {
+            geometry_msgs::msg::TransformStamped alignment;
+            alignment.header.stamp = this->now();
+            alignment.header.frame_id = this->declare_parameter<std::string>("map_frame", "map");
+            alignment.child_frame_id = this->declare_parameter<std::string>("odom_frame", "odom");
+            alignment.transform.rotation.w = 1.0;
+            if (alignment.header.frame_id != alignment.child_frame_id) {
+                static_tf_broadcaster_->sendTransform(alignment);
+                RCLCPP_INFO(get_logger(), "发布静态单位 TF: %s -> %s",
+                    alignment.header.frame_id.c_str(), alignment.child_frame_id.c_str());
+            }
+        }
 
         // 安装外参固定，只需启动时发布一次；/tf_static 会保留它供后来加入的节点读取。
         // 仿真器自己会发布tf,所以需要区分
@@ -76,7 +91,7 @@ public:
         transform.transform.rotation.z = rotation.z();
         transform.transform.rotation.w = rotation.w();
 
-        lidar_tf_broadcaster_->sendTransform(transform);
+        static_tf_broadcaster_->sendTransform(transform);
         RCLCPP_INFO(this->get_logger(), "发布静态 TF: %s -> %s，XYZ=[%.3f, %.3f, %.3f] m",
             base_frame_.c_str(), lidar_frame_.c_str(), lidar_xyz_[0], lidar_xyz_[1], lidar_xyz_[2]);
     }
@@ -129,7 +144,7 @@ public:
         transform.transform.rotation.w = orientation.w / norm;
 
         // 例如收到 odom -> base_link 的里程计，就广播同一关系的动态 TF。
-        // 车体 -> 雷达外参由 publishLidarTf() 发布；map -> odom 对齐仍由定位模块提供。
+        // 车体 -> 雷达外参由 publishLidarTf() 发布。
         tf_broadcaster_->sendTransform(transform);
     }
 };

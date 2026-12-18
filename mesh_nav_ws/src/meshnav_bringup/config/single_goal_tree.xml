@@ -8,6 +8,7 @@
              goal="{cruise_goal}"
              path="{goal_path}"
              planner_id="mesh_planner"
+             controller_id="{current_controller}"
              stop_distance="0.1"
              goal_tolerance="0.05"/>
 
@@ -19,7 +20,7 @@
     GoalUnchanged          目标未变时 RUNNING，变化超过 goal_tolerance 时 FAILURE
     MonitorRemainingPath   剩余路线 FREE、或还在等本条路径的第一次反馈时 RUNNING；
                            LETHAL / OUTSIDE / UNKNOWN / 反馈超时为 FAILURE。不要在畅通时返回 SUCCESS
-    FollowMeshPath         发布路径后保持 RUNNING，到达 SUCCESS，监测失败 FAILURE
+    FollowMeshPath         执行中 RUNNING，到达 SUCCESS，控制器失败 FAILURE
     Parallel               只有 Follow 的 SUCCESS 代表到点；任一 FAILURE 会 halt 其余子节点
     WaitRetry              {retry_delay} 为 0 时立即 SUCCESS；不可恢复错误立即 FAILURE
 -->
@@ -35,7 +36,7 @@
                     <Parallel success_threshold="1" failure_threshold="1">
                         <GoalUnchanged goal="{goal}" goal_tolerance="{goal_tolerance}" error="{nav_error}"/>
                         <MonitorRemainingPath path="{path}" check_hz="{check_hz}" error="{nav_error}"/>
-                        <FollowMeshPath path="{path}" error="{nav_error}"/>
+                        <FollowMeshPath path="{path}" controller_id="{controller_id}" error="{nav_error}"/>
                     </Parallel>
                 </Sequence>
 
@@ -61,7 +62,7 @@
         <Action ID="TruncatePath">
             <input_port name="distance">在终点前截掉的距离，米；0 表示走到目标</input_port>
             <input_port name="input_path">原始路径</input_port>
-            <output_port name="output_path">发给局部规划器的路径</output_port>
+            <output_port name="output_path">实际交给控制器的路径</output_port>
         </Action>
         <Condition ID="GoalUnchanged">
             <input_port name="goal">当前任务目标</input_port>
@@ -74,8 +75,9 @@
             <output_port name="error">受阻或检查失败的原因</output_port>
         </Action>
         <Action ID="FollowMeshPath">
-            <input_port name="path">发给局部规划器的全局路径</input_port>
-            <output_port name="error">发布或监测失败原因</output_port>
+            <input_port name="path">交给 ExePath 的路径</input_port>
+            <input_port name="controller_id">MBF 控制器实例名，mesh_controller</input_port>
+            <output_port name="error">控制器失败原因</output_port>
         </Action>
         <Action ID="StopAndDrain">
             <input_port name="error">沿用 {nav_error}，取消结果不能覆盖它</input_port>

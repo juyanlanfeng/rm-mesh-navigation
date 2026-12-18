@@ -4,17 +4,17 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 #include <nlohmann/json.hpp>
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
+#include "mbf_msgs/action/exe_path.hpp"
 #include "mbf_msgs/action/get_path.hpp"
 #include "mbf_msgs/srv/check_path.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
-#include "tf2_ros/buffer.hpp"
-#include "tf2_ros/transform_listener.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
@@ -26,6 +26,7 @@ public:
     using Pose = geometry_msgs::msg::PoseStamped;
     using Path = nav_msgs::msg::Path;
     using GetPath = mbf_msgs::action::GetPath;
+    using ExePath = mbf_msgs::action::ExePath;
     using CheckPath = mbf_msgs::srv::CheckPath;
 
     enum class PlanState { running, succeeded, waiting, failed, dropped };
@@ -39,6 +40,7 @@ public:
     double replan_retry_period() const {return replan_retry_period_;}
     double goal_tolerance() const {return goal_tolerance_;}
     const std::string & planner_name() const {return planner_name_;}
+    const std::string & controller_name() const {return controller_name_;}
 
     std::optional<Pose> tree_goal() const;
     bool has_queued_goal() const {return queued_target_.has_value();}
@@ -66,7 +68,6 @@ public:
     ExecState start_execution(const Path & path);
     ExecState poll_execution();
     void halt_execution();
-    const std::string & execution_error() const {return exec_error_;}
 
     // 按 planner_frequency 检查正在执行的路径。blocked 的 error 为 route_blocked 或 route_outside。
     CheckState poll_route(const Path & path, std::string & error);
@@ -74,6 +75,7 @@ public:
 
 private:
     using PlanHandle = rclcpp_action::ClientGoalHandle<GetPath>;
+    using ExecHandle = rclcpp_action::ClientGoalHandle<ExePath>;
     using Json = nlohmann::ordered_json;
 
     struct PlanRecord {
@@ -89,25 +91,17 @@ private:
     void stop(const std::string & state, const Json & fields = Json::object());
     void new_goal(const Pose & pose);
     void begin_replan(std::uint8_t state, std::uint32_t segment);
-    void request_replan(const std::string & error, const std::string & message);
     bool busy() const;
-    bool update_robot_pose();
-    bool goal_reached() const;
-    bool is_stuck() const;
     void cancel_plan_handle(const PlanHandle::SharedPtr & handle);
+    void cancel_exec_handle(const ExecHandle::SharedPtr & handle);
     void remember_plan(PlanState state, std::string error);
     static std::string plan_error(std::uint32_t outcome);
 
     rclcpp::Node::SharedPtr node_;
     std::string planner_name_;
+    std::string controller_name_;
     std::string goal_topic_;
-    std::string path_topic_;
-    std::string global_frame_{"map"};
-    std::string robot_frame_{"base_footprint"};
     double planner_frequency_{2.0};
-    double xy_goal_tolerance_{0.5};
-    double stuck_timeout_{10.0};
-    double stuck_distance_{0.15};
     double pose_timeout_{2.0};
     double path_progress_window_{2.0};
     double action_timeout_{15.0};
@@ -115,11 +109,9 @@ private:
     double replan_retry_period_{0.5};
     double goal_tolerance_{0.05};
 
-    std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
-    std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
     rclcpp_action::Client<GetPath>::SharedPtr planner_;
+    rclcpp_action::Client<ExePath>::SharedPtr controller_;
     rclcpp::Client<CheckPath>::SharedPtr path_checker_;
-    rclcpp::Publisher<Path>::SharedPtr path_publisher_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_;
     rclcpp::Subscription<Pose>::SharedPtr goal_subscription_;
     rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr cancel_service_;
@@ -128,8 +120,6 @@ private:
     std::optional<Pose> queued_target_;
     std::optional<Path> active_path_;
     std::optional<Pose> current_pose_;
-    std::optional<Pose> progress_pose_;
-    double progress_stamp_{0.0};
     Pose planned_goal_;
     bool has_planned_goal_{false};
     double pose_deadline_{0.0};
@@ -138,6 +128,7 @@ private:
     double request_started_{0.0};
     std::size_t path_progress_{0};
     int plan_count_{0};
+    int pending_sends_{0};
     bool check_busy_{false};
     bool plan_open_{false};
     std::uint64_t epoch_{0};
@@ -147,6 +138,7 @@ private:
     std::optional<double> stop_started_;
     std::optional<double> replan_deadline_;
     std::string stop_state_;
+    std::unordered_map<std::uint64_t, ExecHandle::SharedPtr> executions_;
 
     std::optional<PlanRecord> plan_;
     std::optional<PlanState> plan_report_;
@@ -154,7 +146,6 @@ private:
     Path plan_path_;
 
     std::optional<ExecState> exec_report_;
-    std::string exec_error_;
     std::uint64_t exec_sequence_{0};
     bool exec_open_{false};
 

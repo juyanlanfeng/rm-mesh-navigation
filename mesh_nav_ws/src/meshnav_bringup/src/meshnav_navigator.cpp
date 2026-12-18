@@ -39,6 +39,7 @@ int main(int argc, char ** argv) {
         blackboard->set("gateway", gateway);
         blackboard->set("node", node);
         blackboard->set("planner_id", gateway->planner_name());
+        blackboard->set("controller_id", gateway->controller_name());
         blackboard->set("stop_distance", 0.0);
         blackboard->set("goal_tolerance", gateway->goal_tolerance());
         blackboard->set("check_hz", gateway->planner_frequency());
@@ -48,8 +49,7 @@ int main(int argc, char ** argv) {
         blackboard->set("retry_delay", 0.0);
 
         const auto share = ament_index_cpp::get_package_share_directory("meshnav_bringup");
-        auto bt_name = node->declare_parameter("bt_name", "tree");
-        auto tree = factory.createTreeFromFile(share + "/config/" + bt_name, blackboard);
+        auto tree = factory.createTreeFromFile(share + "/config/single_goal_tree.xml", blackboard);
 
         // 回调和 tick 共用单线程执行器。tick 放在定时器里，action 结果才能在下一次 tick 前入队。
         rclcpp::executors::SingleThreadedExecutor executor;

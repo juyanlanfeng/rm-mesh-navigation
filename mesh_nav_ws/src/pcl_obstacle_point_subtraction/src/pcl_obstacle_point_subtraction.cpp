@@ -2,9 +2,6 @@
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
-#include <tf2_sensor_msgs/tf2_sensor_msgs.hpp>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
-#include <tf2/LinearMath/Transform.h>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 
 #include <pcl/point_types.h>
@@ -40,8 +37,6 @@ private:
     std::string input_topic_;
     std::string output_topic_;
     std::string base_frame_;
-    std::string lidar_frame_;
-    std::string odom_frame_;
     std::string map_frame_;
 
     // 全局静态点云
@@ -50,12 +45,6 @@ private:
     pcl::PointCloud<pcl::PointXYZ>::Ptr obstacle_cloud_;
     // 转换后的PCL类型点云
     pcl::PointCloud<pcl::PointXYZ>::Ptr current_cloud_pcl_;
-    // 转换后的pointcloud2类型点云
-    sensor_msgs::msg::PointCloud2 current_cloud_odom_;
-
-    geometry_msgs::msg::TransformStamped odom_to_map_;
-    geometry_msgs::msg::TransformStamped map_to_base_;
-
     pcl::search::Search<pcl::PointXYZ>::Ptr background_tree_;
 
 public:
@@ -63,6 +52,7 @@ public:
       
         // 声明参数类型并读取 YAML 值；漏配参数时直接报告错误，不使用隐藏默认值。
         distance_threshold_ = this->declare_parameter<double>("distance_threshold");
+
         const auto max_points = this->declare_parameter<std::int64_t>("isolated_cluster_max_points");
         if (max_points < 0 || max_points > std::numeric_limits<unsigned int>::max()) {
             throw std::invalid_argument("isolated_cluster_max_points 必须为非负整数且在 unsigned int 范围内");
@@ -72,12 +62,11 @@ public:
         if (!std::isfinite(isolated_cluster_radius_) || isolated_cluster_radius_ <= 0.0) {
             throw std::invalid_argument("isolated_cluster_radius 必须为大于 0 的有限距离 [m]");
         }
+
         static_pcd_file_ = this->declare_parameter<std::string>("pcd_file_path");
         input_topic_ = this->declare_parameter<std::string>("input_cloud_topic");
         output_topic_ = this->declare_parameter<std::string>("output_cloud_topic");
         base_frame_ = this->declare_parameter<std::string>("base_frame");
-        lidar_frame_ = this->declare_parameter<std::string>("lidar_frame");
-        odom_frame_ = this->declare_parameter<std::string>("odom_frame");
         map_frame_ = this->declare_parameter<std::string>("map_frame");
 
         this->tf_buffer_ = std::make_unique<tf2_ros::Buffer>(this->get_clock());
@@ -112,6 +101,12 @@ public:
         if (!static_cloud_->empty()) background_tree_->setInputCloud(static_cloud_);
     }
 
+    static Eigen::Affine3f asAffine(const geometry_msgs::msg::TransformStamped& tf) {
+        const auto& t = tf.transform.translation;
+        const auto& q = tf.transform.rotation;
+        return Eigen::Translation3f(t.x, t.y, t.z) * Eigen::Quaternionf(q.w, q.x, q.y, q.z);
+    }
+
     // 处理输入的点云
     void inputCloudCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
 
@@ -120,53 +115,26 @@ public:
             return;
         }
 
+        // 原始雷达帧和已配准点云都以消息头为准，两次变换使用同一采样时刻。
+        const rclcpp::Time stamp(msg->header.stamp);
+        const auto timeout = rclcpp::Duration::from_seconds(0.05);
+        Eigen::Affine3f map_from_cloud, base_from_map;
         try {
-            // 目标系在前、源系在后；使用最新可用变换，避免点云 stamp 比 odom->base 新时反复超时。
-            odom_to_map_ = tf_buffer_->lookupTransform(
-                map_frame_, odom_frame_, rclcpp::Time(0), rclcpp::Duration::from_seconds(0.05)
-              );
-        }
-        catch(const std::exception& e) {
-            RCLCPP_WARN(this->get_logger(), "未查找到TF信息: %s <- %s (map <- camera_init): %s",
-                        map_frame_.c_str(), odom_frame_.c_str(), e.what());
-            return;
-        }
-        try {
-            // 目标系在前、源系在后；使用最新可用变换，避免 odom->base_link 比点云 stamp 旧。
-            map_to_base_ = tf_buffer_->lookupTransform(
-                base_frame_, map_frame_, rclcpp::Time(0), rclcpp::Duration::from_seconds(0.05)
-              );
-        }
-        catch(const std::exception& e) {
-            RCLCPP_WARN(this->get_logger(), "未查找到TF信息: %s <- %s (base_footprint <- map): %s",
-                        base_frame_.c_str(), map_frame_.c_str(), e.what());
+            map_from_cloud = asAffine(tf_buffer_->lookupTransform(
+                map_frame_, msg->header.frame_id, stamp, timeout));
+            base_from_map = asAffine(tf_buffer_->lookupTransform(
+                base_frame_, map_frame_, stamp, timeout));
+        } catch (const tf2::TransformException& e) {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                "跳过点云 %s -> %s -> %s，采样时刻 TF 不可用: %s",
+                msg->header.frame_id.c_str(), map_frame_.c_str(), base_frame_.c_str(), e.what());
             return;
         }
 
         pcl::fromROSMsg(*msg, *current_cloud_pcl_);
-
-        // 点云：odom->map
-        tf2::Transform T_odom_map;
-        tf2::fromMsg(odom_to_map_.transform, T_odom_map);
-
-        auto odom_to_map = tf2::toMsg(T_odom_map);
-
-        Eigen::Affine3f T_odom_map_matrix = Eigen::Affine3f::Identity();
-        T_odom_map_matrix.translation() = Eigen::Vector3f(
-            odom_to_map.translation.x,
-            odom_to_map.translation.y,
-            odom_to_map.translation.z
-        );
-        T_odom_map_matrix.rotate(Eigen::Quaternionf(
-            odom_to_map.rotation.w,
-            odom_to_map.rotation.x,
-            odom_to_map.rotation.y,
-            odom_to_map.rotation.z
-        ));
-        
         pcl::PointCloud<pcl::PointXYZ> cloud_in_map;
         if (!current_cloud_pcl_->empty()) {
-            pcl::transformPointCloud(*current_cloud_pcl_, cloud_in_map, T_odom_map_matrix);
+            pcl::transformPointCloud(*current_cloud_pcl_, cloud_in_map, map_from_cloud);
         }
 
         // 与 SegmentDifferences 相同的最近邻差分；阈值仍为距离平方。
@@ -181,29 +149,27 @@ public:
         pcl_obstacle_point_subtraction::removeIsolatedClusters(
             obstacle_cloud_, isolated_cluster_max_points_, isolated_cluster_radius_);
 
-        // 点云：map->basefootprint
-        // mesh的obstacle_layer中的max_obstacle_dist是以obstacle点云中心来计算的,所以obstacle点云必须变换回车体系
-        tf2::Transform T_map_base;
-        tf2::fromMsg(map_to_base_.transform, T_map_base);
-
-        auto map_to_footprint = tf2::toMsg(T_map_base);
-
-        Eigen::Affine3f T_map_base_matrix = Eigen::Affine3f::Identity();
-        T_map_base_matrix.translation() = Eigen::Vector3f(
-            map_to_footprint.translation.x,
-            map_to_footprint.translation.y,
-            map_to_footprint.translation.z
-        );
-        T_map_base_matrix.rotate(Eigen::Quaternionf(
-            map_to_footprint.rotation.w,
-            map_to_footprint.rotation.x,
-            map_to_footprint.rotation.y,
-            map_to_footprint.rotation.z
-        ));
-        
+        // 将差分结果返回到采样时刻的车体系。
         pcl::PointCloud<pcl::PointXYZ> obstacle_cloud_in_footprint;
         if (!obstacle_cloud_->empty()) {
-            pcl::transformPointCloud(*obstacle_cloud_, obstacle_cloud_in_footprint, T_map_base_matrix);
+            pcl::transformPointCloud(*obstacle_cloud_, obstacle_cloud_in_footprint, base_from_map);
+        }
+
+        int filtered_points = 0;
+        int total_points = 0;
+        pcl::PointCloud<pcl::PointXYZ> filtered_cloud_footprint;
+        for (const auto &point : cloud_in_footprint)
+        {
+            float distance = std::hypot(point.x, point.y);
+            if (distance >= robot_radius_ && point.z > min_lidar_height_ && point.z < max_lidar_height_)
+            {
+                filtered_cloud_footprint.push_back(point);
+                total_points++;
+            }
+            else
+            {
+                filtered_points++;
+            }
         }
 
         sensor_msgs::msg::PointCloud2 obstacle_msg;

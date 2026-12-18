@@ -10,10 +10,9 @@ find_package(ament_index_cpp REQUIRED)
 find_package(behaviortree_cpp_v3 REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(mbf_msgs REQUIRED)
-find_package(mbf_utility REQUIRED)
-find_package(tf2_ros REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(nlohmann_json REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -26,8 +25,6 @@ set(dependencies
   behaviortree_cpp_v3
   geometry_msgs
   mbf_msgs
-  mbf_utility
-  tf2_ros
   nav_msgs
   rclcpp
   rclcpp_action
@@ -67,7 +64,11 @@ set_target_properties(meshnav_navigator PROPERTIES
   BUILD_RPATH "$ORIGIN"
 )
 
-install(TARGETS meshnav_navigator meshnav_runtime meshnav_bt_nodes
+add_executable(cmd_vel_adapter src/cmd_vel_publisher.cpp)
+target_compile_features(cmd_vel_adapter PRIVATE cxx_std_17)
+ament_target_dependencies(cmd_vel_adapter geometry_msgs rcl_interfaces rclcpp)
+
+install(TARGETS meshnav_navigator cmd_vel_adapter meshnav_runtime meshnav_bt_nodes
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config rviz DESTINATION share/${PROJECT_NAME})
 

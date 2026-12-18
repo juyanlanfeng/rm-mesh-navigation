@@ -4,30 +4,27 @@
 /**:
   ros__parameters:
     # --- 共享配置：仅影响加载本文件的节点 ---
-    use_sim_time: false
-    # 使用 Gazebo 的 /clock；实车或没有 /clock 的独立运行设为 false。
+    use_sim_time: true
+    # 仿真时间来自 /clock。
 
     base_frame: 'base_footprint'
-    # 车体参考系；与 MBF 的 robot_frame、速度适配器的 base_frame 一致。
+    # 车体参考系；与 MBF 的 robot_frame 一致。
 
-    lidar_frame: 'lidar_link'
-    # 雷达 link。实车 base_footprint→lidar_link = [-0.03, 0.077, 0.0601]（tf_transformer 发布）。
-    # 注意：/cloud_registered 的 frame 是 camera_init，PCL 用 odom_frame 做比较；
-    # 本参数只供可选的 cloud_tf_publisher 静态 TF 使用。
+    lidar_frame: 'front_mid360_lidar'
+    # 仅供可选的静态 TF 发布器使用。PB 由 URDF 发布雷达外参。
 
 obstacle_sub:
   ros__parameters:
     # --- 点云输入与输出 ---
     input_cloud_topic: '/cloud'
-    # 去畸变后的单帧 sensor_msgs/PointCloud2；点坐标属于 camera_init（FAST-LIVO2 世界系），
-    # 不是 lidar_frame。PCL 会按 map<-camera_init 变到 map 后与背景差分。
+    # 按消息的 header.frame_id 和采样时间变换到 map 后做背景差分。
 
     output_cloud_topic: '/dynamic_obstacles'
     # 背景差分、孤立点簇过滤后变换回 base_frame 的障碍点云，保留原始采样时间。
 
     # --- 固定背景与差分 ---
-    pcd_file_path: 'maps/pcd/map.pcd'
-    # 实车静态背景 PCD；与 registration、NavMesh 使用同一张 map_with_ground 地图。
+    pcd_file_path: 'maps/pcd/rmuc2027.pcd'
+    # RMUC2027 静态背景，坐标系与地图一致。
 
     distance_threshold: 0.08
     # 背景匹配距离容差 [m]；扫描点距最近背景点大于此值时保留为差异点。
@@ -41,21 +38,22 @@ obstacle_sub:
     # 增大半径可保留更多稀疏障碍物，减小半径会使更多点被判为孤立点。
 
     # --- 坐标系 ---
-    odom_frame: 'odom'
-    # /cloud_registered 的坐标系（FAST-LIVO2 世界系）。实车 TF 中 odom→camera_init 为静态单位变换。
     map_frame: 'map'
     # registration 的定位地图坐标系；与 NavMesh / 背景 PCD 一致。
+
+    # --- 车体过滤 ---
+    robot_radius: 0.2
 
 cloud_tf_publisher:
   ros__parameters:
     # --- 里程计输入 ---
-    odom_topic: '/Odometry'
-    # 实车 FAST-LIVO2 的 /Odometry（Reliable）。
-    # need_odom_tf=false 时不发布 TF；实车 TF 统一由 tf_transformer/FAST-LIVO2 发布。
+    odom_topic: '/odom'
+    # Gazebo 里程计。need_odom_tf=false 时不发布 TF。
 
     # 实车 TF 由 tf_transformer 统一发布，保持 false，避免重复。
     need_static_tf: false
     need_odom_tf: false
+    publish_map_to_odom: false  # PB 真值节点负责 map → odom → base_footprint。
 
     # --- base_frame -> lidar_frame 的固定安装外参 ---
     lidar_xyz: [-0.03, 0.077, 0.0601]

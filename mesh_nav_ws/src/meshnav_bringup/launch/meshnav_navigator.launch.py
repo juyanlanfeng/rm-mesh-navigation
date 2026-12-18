@@ -1,4 +1,5 @@
-"""实车 MeshNav 总入口。传感器、定位、TF、底盘和局部规划由 mesh_test.sh 分别启动。"""
+"""MeshNav 导航入口，按 YAML 选择是否启动实车速度适配器。"""
+
 
 import atexit
 import os
@@ -128,40 +129,56 @@ def _create_nodes(context):
     mbf_params.update(_parameters(interfaces, "move_base_flex"))
     navigator = dict(_parameters(config, "meshnav_navigator"))
     navigator.update(_parameters(interfaces, "meshnav_navigator"))
-    planners = mbf_params.get("planners", [])
-    if not planners:
-        raise ValueError("move_base_flex.planners 至少需要一个插件实例")
-    navigator.setdefault("planner", planners[0])
-    if navigator["planner"] not in planners:
-        raise ValueError(f"协调器的 planner '{navigator['planner']}' 未在 MBF planners 中配置")
+    adapter = dict(_parameters(config, "cmd_vel_adapter"))
+    adapter.update(_parameters(interfaces, "cmd_vel_adapter"))
+    start_adapter = _boolean(nav_options.get("start_cmd_vel_adapter", bool(adapter)))
+    if start_adapter and not adapter:
+        raise ValueError("接口配置需要 cmd_vel_adapter.ros__parameters")
+    for group, selection in (("planners", "planner"), ("controllers", "controller")):
+        loaded = mbf_params.get(group, [])
+        if not loaded:
+            raise ValueError(f"move_base_flex.{group} 至少需要一个插件实例")
+        navigator.setdefault(selection, loaded[0])
+        if navigator[selection] not in loaded:
+            raise ValueError(f"协调器的 {selection} '{navigator[selection]}' 未在 MBF {group} 中配置")
     navigator.setdefault("goal_topic", "/rviz/goal_pose")
     navigator.setdefault("get_path_action", "/move_base_flex/get_path")
-    navigator.setdefault("path_topic", "/meshnav/global_path")
+    navigator.setdefault("exe_path_action", "/move_base_flex/exe_path")
     navigator.setdefault("check_path_service", "/move_base_flex/check_path_cost")
 
     robot_frame = mbf_params.get("robot_frame", "base_footprint")
-    if robot_frame.lstrip("/") != str(navigator.get("robot_frame", "base_footprint")).lstrip("/"):
-        raise ValueError("move_base_flex.robot_frame 必须与 meshnav_navigator.robot_frame 一致")
-    overrides = {"use_sim_time": False}
+    if start_adapter and robot_frame.lstrip("/") != adapter.get("base_frame", "base_footprint").lstrip("/"):
+        raise ValueError("move_base_flex.robot_frame 必须与 cmd_vel_adapter.base_frame 一致")
+    overrides = {}
     # 可在部署时覆盖地图和可写的 HDF5 缓存路径，无需修改导航 YAML。
     for name, parameter in (("mesh_map_path", "mesh_map.mesh_file"),
                             ("mesh_map_working_path", "mesh_map.mesh_working_file")):
         if argument(name):
             overrides[parameter] = argument(name)
 
+    remappings = []
+    if start_adapter:
+        remappings.append(("/move_base_flex/cmd_vel", adapter.get("input_topic", "/nav/cmd_vel")))
+
     meshnav = Node(
         package="mbf_mesh_nav", executable="mbf_mesh_nav", name="move_base_flex",
-        output="screen", parameters=parameter_files + [overrides],
-        remappings=[
+        output="screen", parameters=parameter_files + ([overrides] if overrides else []),
+        remappings=remappings + [
             ("/move_base_flex/get_path", navigator["get_path_action"]),
+            ("/move_base_flex/exe_path", navigator["exe_path_action"]),
             ("/move_base_flex/check_path_cost", navigator["check_path_service"]),
         ],
     )
     coordinator = Node(
         package="meshnav_bringup", executable="meshnav_navigator", name="meshnav_navigator",
-        output="screen", parameters=parameter_files + [navigator, {"use_sim_time": False}],
+        output="screen", parameters=parameter_files + [navigator],
     )
     nodes = [meshnav, coordinator]
+    if start_adapter:
+        nodes.append(Node(
+            package="meshnav_bringup", executable="cmd_vel_adapter", name="cmd_vel_adapter",
+            output="screen", parameters=parameter_files,
+        ))
     start_rviz = argument("start_rviz") or nav_options.get("start_rviz", True)
     if _boolean(start_rviz):
         bringup_share = get_package_share_directory("meshnav_bringup")
@@ -169,7 +186,7 @@ def _create_nodes(context):
             bringup_share, "rviz", nav_options.get("meshnav_rviz_config", "meshnav.rviz"))
         view = {"cloud_topic": "/cloud_registered", "obstacle_topic": "/dynamic_obstacles",
                 "robot_description_topic": "/robot_description",
-                "path_topic": navigator.get("path_topic", "/meshnav/global_path")}
+                "path_topic": "/move_base_flex/path"}
         view.update(_parameters(config, "meshnav_rviz"))
         view.update(_parameters(interfaces, "meshnav_rviz"))
         path, temporary = _rviz_file(
@@ -179,7 +196,7 @@ def _create_nodes(context):
         ])))
         nodes.append(Node(
             package="rviz2", executable="rviz2", name="rviz2_meshnav", output="screen",
-            arguments=["-d", path], parameters=[{"use_sim_time": False}],
+            arguments=["-d", path], parameters=parameter_files,
         ))
     # 进程异步启动。外部 TF、定位和障碍点云是否就绪仍需单独确认。
     return nodes
