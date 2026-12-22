@@ -60,7 +60,6 @@ move_base_flex:
     planners: ['mesh_planner']
     mesh_planner:
       type: 'cvp_mesh_planner/CVPMeshPlanner'
-      # type: 'dijkstra_mesh_planner/DijkstraMeshPlanner'
       step_width: 0.10          # 沿向量场回溯路径的步长 [m]；默认 0.4 在现场弯道回溯失败。
                                  # 同一停车位置复测：0.4 失败，0.1 / 0.05 均可生成完整路径。
       cost_limit: 0.99           # 【关键联动】顶点代价高于此值即被避开。

@@ -20,7 +20,6 @@
     <exec_depend>mesh_layers</exec_depend>
     <exec_depend>mesh_map</exec_depend>
     <exec_depend>cvp_mesh_planner</exec_depend>
-    <exec_depend>dijkstra_mesh_planner</exec_depend>
 
     <export>
         <build_type>ament_cmake</build_type>

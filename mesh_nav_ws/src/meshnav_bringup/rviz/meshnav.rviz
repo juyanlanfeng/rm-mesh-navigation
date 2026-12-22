@@ -149,7 +149,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /meshnav/global_path
+        Value: /meshnav_navigator/global_path_view
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
