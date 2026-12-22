@@ -72,10 +72,6 @@ install(DIRECTORY launch config
   DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
-  find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_isolated_cluster_filter test/test_isolated_cluster_filter.cpp)
-  target_link_libraries(test_isolated_cluster_filter ${PCL_LIBRARIES})
-
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files

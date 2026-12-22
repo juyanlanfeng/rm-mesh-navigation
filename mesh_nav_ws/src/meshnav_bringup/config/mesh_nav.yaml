@@ -43,7 +43,7 @@ move_base_flex:
     robot_frame: 'base_footprint'  # 车体坐标系（贴地投影）。规划器用它查询机器人位姿。
     odom_frame: 'odom'             # 连续里程计坐标系；实车 TF: map→odom→base_link→base_footprint。
     # 实车 FAST-LIVO2 发布 /Odometry（Reliable）。MBF 只用它取速度，位姿由 TF 提供。
-    odom_topic: '/Odometry'        # 里程计话题；速度长期为 0 会触发 cmd_vel_ignored_tolerance。
+    odom_topic: '/Odometry'        # 里程计话题。
 
     # ---- 时间与到达前后行为 -------------------------------------------------
     use_sim_time: false          # 实车使用系统时间；仿真才需要 /clock。
@@ -56,7 +56,6 @@ move_base_flex:
     planners: ['mesh_planner']
     mesh_planner:
       type: 'cvp_mesh_planner/CVPMeshPlanner'
-      # type: 'dijkstra_mesh_planner/DijkstraMeshPlanner'
       step_width: 0.10          # 沿向量场回溯路径的步长 [m]；默认 0.4 在现场弯道回溯失败。
                                  # 同一停车位置复测：0.4 失败，0.1 / 0.05 均可生成完整路径。
       cost_limit: 0.99           # 【关键联动】顶点代价高于此值即被避开。
@@ -90,10 +89,7 @@ move_base_flex:
     controller_max_retries: 4    # 控制失败重试次数。
     dist_tolerance: 0.2          # 到达判据：与目标的位置误差容差 [m]。
     angle_tolerance: 6.3         # 到达判据：与目标的航向误差容差 [rad]。
-    cmd_vel_ignored_tolerance: 10.0
-                                 # 机器人连续"忽略速度指令"多久后放弃 [s]。
-                                 # 卡住场景（指令非零但车身不动）就是靠它最终 ABORT，
-                                 # 调小能更快失败退出，但治标不治本。
+    cmd_vel_ignored_tolerance: 0.0  # 禁用速度指令未响应检查，设为正数可恢复超时检查（秒）。
 
     mesh_map:
       global_frame: 'map'

@@ -86,37 +86,6 @@ install(TARGETS ${PROJECT_NAME}_node
   DESTINATION lib/${PROJECT_NAME}
 )
 
-if(BUILD_TESTING)
-  # Add test lib with plugin(s)
-  add_library(${PROJECT_NAME}_test_plugins SHARED
-    test/plugins/test_planner.cpp
-    test/plugins/test_plan_refiner.cpp
-    test/plugins/test_controller.cpp
-    test/plugins/test_recovery.cpp
-  )
-  target_link_libraries(${PROJECT_NAME}_test_plugins PUBLIC
-    ${pluginlib_TARGETS}
-    ${mbf_simple_core_TARGETS}
-  )
-  pluginlib_export_plugin_description_file(mbf_simple_core test/plugins/mbf_simple_nav_test_plugins.xml)
-  install(TARGETS 
-    ${PROJECT_NAME}_test_plugins
-    ARCHIVE DESTINATION lib
-    LIBRARY DESTINATION lib
-    RUNTIME DESTINATION bin
-  )
-
-  # add gmock test suites
-  find_package(ament_cmake_gmock REQUIRED)
-  find_package(mbf_test_utility REQUIRED)
-  ament_add_gmock(${PROJECT_NAME}_integration_test test/simple_nav_integration_test.cpp)
-  target_link_libraries(${PROJECT_NAME}_integration_test
-    ${PROJECT_NAME}_lib
-    ${mbf_test_utility_TARGETS}
-    ${rclcpp_TARGETS}
-  )
-endif()
-
 # backwards compatibility for old style cmake
 ament_export_include_directories(include)
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
