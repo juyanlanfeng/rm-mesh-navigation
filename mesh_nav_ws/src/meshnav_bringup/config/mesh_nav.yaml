@@ -12,7 +12,9 @@ meshnav_navigator:
     goal_topic: /rviz/goal_pose            # geometry_msgs/PoseStamped；目标需与地图坐标系一致。
     get_path_action: /move_base_flex/get_path
     exe_path_action: '/move_base_flex/exe_path'  # 路径执行 action。
-    path_topic: /meshnav/global_path       # nav_msgs/Path；交给局部规划器，不向底盘发速度。
+    path_topic: /sentry_scan/task/path_in       # scan_planner_msgs/ReferencePath；交给局部规划器，不向底盘发速度。
+    recovery_topic: /sentry_scan/task/recovery_status  # scan_planner_msgs/RecoveryStatus；SCAN 锁存停车恢复状态。
+    mission_serial_file: /home/sentry/.cache/meshnav_mission_serial  # 任务编号持久化文件，重启后延续编号；留空则仅内存。
     global_frame: map                      # 与 MBF 相同，用 TF 把 robot_frame 变到该坐标系。
     robot_frame: base_footprint
     xy_goal_tolerance: 0.5                 # 到全局路径终点的距离小于该值视为到达，米。
@@ -21,6 +23,7 @@ meshnav_navigator:
     check_path_service: /move_base_flex/check_path_cost
     planner: mesh_planner                 # MBF 配置中的规划器实例名。
     planner_frequency: 2.0                 # 剩余路线检查频率，Hz；0 表示只规划一次。
+    replan_period: 0.5                     # 周期性硬重规划间隔，秒；到点就从当前位姿重发路径，0 表示关闭（只靠 stuck 触发）。
     pose_timeout: 2.0                      # MBF 位姿反馈超时，秒。
     path_progress_window: 2.0              # 沿旧路搜索连接点的距离，米。
     action_timeout: 15.0                   # 规划、检查及 action 接收超时，秒。
@@ -34,6 +37,7 @@ meshnav_rviz:
     cloud_topic: /cloud_registered
     obstacle_topic: /dynamic_obstacles
     robot_description_topic: /robot_description
+    path_view_topic: /meshnav_navigator/global_path_view  # 全局路径调试显示（nav_msgs/Path，由协调器随 ReferencePath 同步发布）
 
 move_base_flex:
   ros__parameters:
@@ -69,7 +73,7 @@ move_base_flex:
     planner_max_retries: 10       # 规划失败重试次数。
     # project_path_onto_mesh: false  # 是否把路径投影回网格。false：直接用规划器输出。
 
-    planner_frequency: 2.0        # 协调器检查旧路是否可通行的频率 [Hz]；可通行不换路，0 只规划一次。
+    planner_frequency: 1.0        # 协调器检查旧路是否可通行的频率 [Hz]；可通行不换路，0 只规划一次。
     path_check_step: 0.025        # 路线检查采样间距 [m]，同时检查路径点之间的线段。
     path_check_max_distance: 0.4  # 检查点到网格表面的最大投影距离 [m]，不是障碍安全间距。
                                  # 使用首个规划器的 cost_limit；车体余量由膨胀层提供。
@@ -78,7 +82,7 @@ move_base_flex:
     mesh_map:
       global_frame: 'map' # 网格、路径、代价使用的坐标系；必须与 move_base_flex.global_frame 一致。
       # ---- 输入与缓存 -------------------------------------------------------
-      mesh_file: 'maps/ply/map.ply' # 地图路径
+      mesh_file: 'maps/ply/1222.ply' # 地图路径
       mesh_part: '/'
       mesh_working_file: 'cache/mesh_nav.h5'
       mesh_working_part: 'mesh'
@@ -94,8 +98,9 @@ move_base_flex:
         - obstacle_inflation  # 对实时障碍做膨胀
         - final               # 取 static/obstacle 两者代价的最大值
 
-      default_layer: 'final' # 规划与控制实际使用的层。改成 'static_inflation' 就只用静态地图、忽略实时障碍
-      # default_layer: 'static_inflation'
+      # 动态障碍管线（/dynamic_obstacles）未就绪，先用静态层规划，忽略实时障碍。
+      default_layer: 'static_inflation'
+      # default_layer: 'final'
 
       # ---- 各层的具体参数 ---------------------------------------------------
       height_diff:
@@ -120,11 +125,11 @@ move_base_flex:
         combination_weight: 1.0
         inflation_radius: 0.8
         # 外圈半径 [m]：距离致命顶点超过此值就不再产生任何代价
-        inscribed_radius: 0.1 # 内圈半径 [m]：贴到致命顶点这么近就取"内圈代价"
+        inscribed_radius: 0.08 # 内圈半径 [m]：贴到致命顶点这么近就取"内圈代价"
         lethal_value: .inf # 致命顶点自身的代价
         inscribed_value: 1.0 # 内圈饱和代价。**必须大于 mesh_planner.cost_limit**，否则内圈被当可通行。
         repulsive_field: false # 是否改用"斥力场"式代价分布（远离障碍时代价单调下降的另一套形状）false=指数衰减
-        cost_scaling_factor: 2.2 # 代价衰减速率
+        cost_scaling_factor: 2.5 # 代价衰减速率
 
       obstacle:
         # 历史只在内存中；有效观测驱动过期。以下参数修改后重启导航生效。

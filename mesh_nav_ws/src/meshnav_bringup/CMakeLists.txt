@@ -16,6 +16,7 @@ find_package(nav_msgs REQUIRED)
 find_package(nlohmann_json REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
+find_package(scan_planner_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 
@@ -31,6 +32,7 @@ set(dependencies
   nav_msgs
   rclcpp
   rclcpp_action
+  scan_planner_msgs
   std_msgs
   std_srvs
 )

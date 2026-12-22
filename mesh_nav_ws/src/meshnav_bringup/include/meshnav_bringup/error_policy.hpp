@@ -17,7 +17,8 @@ enum class RecoveryKind { immediate, delayed, fatal };
 
 inline bool needs_replan(const std::string & error) {
     return error == "stuck" || error == "pose_timeout" || error == "check_failed" ||
-        error == "route_unknown" || error == "planner_failed";
+        error == "route_unknown" || error == "planner_failed" || error == "periodic_replan" ||
+        error == "recovery_required";
 }
 
 inline RecoveryKind classify_recovery(const std::string & error, bool replan_armed) {

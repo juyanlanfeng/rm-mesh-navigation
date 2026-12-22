@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <stdexcept>
 #include <utility>
 
@@ -23,11 +24,24 @@ MbfGateway::MbfGateway(const rclcpp::Node::SharedPtr & node) : node_(node) {
     const auto get_path_action = node_->declare_parameter<std::string>(
         "get_path_action", "/move_base_flex/get_path");
     path_topic_ = node_->declare_parameter<std::string>("path_topic", "/meshnav/global_path");
+    recovery_topic_ = node_->declare_parameter<std::string>(
+        "recovery_topic", "/sentry_scan/task/recovery_status");
+    mission_serial_file_ = node_->declare_parameter<std::string>("mission_serial_file", "");
+    if (!mission_serial_file_.empty()) {
+        std::ifstream input(mission_serial_file_);
+        std::uint64_t saved = 0;
+        if (input >> saved) {
+            mission_id_ = saved;
+        }
+        RCLCPP_INFO(node_->get_logger(), "Mission serial: last=%llu file='%s'",
+            static_cast<unsigned long long>(mission_id_), mission_serial_file_.c_str());
+    }
     global_frame_ = node_->declare_parameter<std::string>("global_frame", global_frame_);
     robot_frame_ = node_->declare_parameter<std::string>("robot_frame", robot_frame_);
     xy_goal_tolerance_ = node_->declare_parameter<double>("xy_goal_tolerance", xy_goal_tolerance_);
     stuck_timeout_ = node_->declare_parameter<double>("stuck_timeout", stuck_timeout_);
     stuck_distance_ = node_->declare_parameter<double>("stuck_distance", stuck_distance_);
+    replan_period_ = node_->declare_parameter<double>("replan_period", replan_period_);
     const auto check_service = node_->declare_parameter<std::string>(
         "check_path_service", "/move_base_flex/check_path_cost");
     planner_name_ = node_->declare_parameter<std::string>("planner", "mesh_planner");
@@ -42,6 +56,9 @@ MbfGateway::MbfGateway(const rclcpp::Node::SharedPtr & node) : node_(node) {
         throw std::invalid_argument(
             "Frequency must be finite and >= 0; timeouts and progress window > 0");
     }
+    if (!std::isfinite(replan_period_) || replan_period_ < 0.0) {
+        throw std::invalid_argument("replan_period must be finite and >= 0 (0 disables periodic replan)");
+    }
     for (double value : {pose_timeout_, path_progress_window_, action_timeout_,
             replan_patience_, replan_retry_period_, goal_tolerance_,
             xy_goal_tolerance_, stuck_timeout_, stuck_distance_}) {
@@ -55,12 +72,18 @@ MbfGateway::MbfGateway(const rclcpp::Node::SharedPtr & node) : node_(node) {
     tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
     planner_ = rclcpp_action::create_client<GetPath>(node_, get_path_action);
     path_checker_ = node_->create_client<CheckPath>(check_service);
-    path_publisher_ = node_->create_publisher<Path>(
+    path_publisher_ = node_->create_publisher<ReferencePath>(
         path_topic_, rclcpp::QoS(10));
+    // 调试显示：给 RViz 原生 Path 插件用的纯 nav_msgs/Path，内容与本帧 ReferencePath 相同。
+    path_view_publisher_ = node_->create_publisher<Path>(
+        "~/global_path_view", rclcpp::QoS(10));
     status_ = node_->create_publisher<std_msgs::msg::String>(
         "~/status", rclcpp::QoS(10));
     goal_subscription_ = node_->create_subscription<Pose>(
         goal_topic_, 1, [this](Pose::ConstSharedPtr pose) {new_goal(*pose);});
+    recovery_subscription_ = node_->create_subscription<RecoveryStatus>(
+        recovery_topic_, rclcpp::QoS(1).reliable().transient_local(),
+        [this](RecoveryStatus::SharedPtr msg) {on_recovery_status(msg);});
     cancel_service_ = node_->create_service<std_srvs::srv::Trigger>(
         "~/cancel", [this](
             const std_srvs::srv::Trigger::Request::SharedPtr,
@@ -101,6 +124,11 @@ bool MbfGateway::ensure_target() {
         return false;
     }
     target_ = std::exchange(queued_target_, std::nullopt);
+    ++mission_id_;
+    if (mission_id_ == 0) {
+        ++mission_id_;
+    }
+    persist_mission_id();
     // 旧请求已结束。旧树在结束前可能还没消费完它们的结果。
     plan_report_.reset();
     exec_report_.reset();
@@ -111,8 +139,11 @@ bool MbfGateway::ensure_target() {
     progress_pose_.reset();
     path_progress_ = 0;
     has_planned_goal_ = false;
+    recovery_pending_ = false;
+    recovery_id_ = 0;
     publish_status("planning", {
-        {"x", target_->pose.position.x}, {"y", target_->pose.position.y}});
+        {"x", target_->pose.position.x}, {"y", target_->pose.position.y},
+        {"mission_id", mission_id_}});
     return true;
 }
 
@@ -180,6 +211,8 @@ void MbfGateway::stop(const std::string & state, const Json & fields) {
     current_pose_.reset();
     progress_pose_.reset();
     has_planned_goal_ = false;
+    recovery_pending_ = false;
+    recovery_id_ = 0;
     replan_deadline_.reset();
     stop_started_ = monotonic();
     stop_state_ = state;
@@ -212,6 +245,52 @@ void MbfGateway::new_goal(const Pose & pose) {
     queued_target_ = pose;
     ++goal_serial_;
     stop("replacing_goal");
+}
+
+// 把当前 mission_id 写回持久化文件，重启后延续编号；写失败只记警告，不影响导航。
+void MbfGateway::persist_mission_id() {
+    if (mission_serial_file_.empty()) {
+        return;
+    }
+    std::ofstream output(mission_serial_file_, std::ios::trunc);
+    if (!(output << mission_id_ << '\n')) {
+        RCLCPP_WARN(node_->get_logger(), "Failed to persist mission_id to '%s'",
+            mission_serial_file_.c_str());
+    }
+}
+
+// 处理 SCAN 锁存停车后的恢复状态：REQUIRED 触发重规划并标记 RECOVERY，RESUMED 切回 NORMAL，CANCELLED 停止任务。
+void MbfGateway::on_recovery_status(const RecoveryStatus::SharedPtr msg) {
+    // RecoveryStatus 回传当前 mission_id，先核对编号，再处理状态。
+    if (msg->mission_id != mission_id_) {
+        RCLCPP_WARN(node_->get_logger(),
+            "Ignoring recovery status for stale mission_id=%llu (current=%llu)",
+            static_cast<unsigned long long>(msg->mission_id),
+            static_cast<unsigned long long>(mission_id_));
+        return;
+    }
+    if (msg->state == RecoveryStatus::REQUIRED) {
+        recovery_pending_ = true;
+        recovery_id_ = msg->recovery_id;
+        publish_status("recovery_requested", {
+            {"recovery_id", recovery_id_}, {"reason", msg->reason}});
+    } else if (msg->state == RecoveryStatus::RESUMED) {
+        if (recovery_pending_ && msg->recovery_id == recovery_id_) {
+            recovery_pending_ = false;
+            recovery_id_ = 0;
+            publish_status("recovery_resumed");
+        }
+    } else if (msg->state == RecoveryStatus::CANCELLED) {
+        const bool was_pending = recovery_pending_;
+        recovery_pending_ = false;
+        recovery_id_ = 0;
+        if (target_ || queued_target_) {
+            queued_target_.reset();
+            stop("cancel_requested", {{"message", "SCAN cancelled task during recovery wait"}});
+        } else if (was_pending) {
+            publish_status("recovery_cancelled");
+        }
+    }
 }
 
 // 保留当前目标，清掉正在执行的路径，让行为树重新规划。
@@ -417,8 +496,20 @@ MbfGateway::ExecState MbfGateway::start_execution(const Path & path) {
     }
     Path message = path;
     message.header.stamp = node_->now();
-    path_publisher_->publish(message);
+    for (auto & pose : message.poses) {
+        if (pose.header.stamp.sec == 0 && pose.header.stamp.nanosec == 0) {
+            pose.header.stamp = message.header.stamp;
+        }
+    }
+    ReferencePath envelope;
+    envelope.mission_id = mission_id_;
+    envelope.type = recovery_pending_ ? ReferencePath::RECOVERY : ReferencePath::NORMAL;
+    envelope.recovery_id = recovery_pending_ ? recovery_id_ : 0;
+    envelope.path = message;
+    path_publisher_->publish(envelope);
+    path_view_publisher_->publish(message);
     active_path_ = message;
+    last_publish_stamp_ = monotonic();
     path_progress_ = 0;
     progress_pose_.reset();
     progress_stamp_ = monotonic();
@@ -432,7 +523,10 @@ MbfGateway::ExecState MbfGateway::start_execution(const Path & path) {
     publish_status("path_published", {
         {"path_poses", message.poses.size()},
         {"path_cost", last_plan_cost_},
-        {"path_topic", path_topic_}});
+        {"path_topic", path_topic_},
+        {"mission_id", mission_id_},
+        {"reference_type", recovery_pending_ ? "RECOVERY" : "NORMAL"},
+        {"recovery_id", recovery_pending_ ? recovery_id_ : 0}});
     return ExecState::running;
 }
 
@@ -457,6 +551,16 @@ MbfGateway::ExecState MbfGateway::poll_execution() {
         exec_error_.clear();
         stop("succeeded", {{"message", "Reached the end of the global path"}});
         return ExecState::succeeded;
+    }
+    // SCAN 要求恢复：立即重规划，并以 RECOVERY / recovery_id 发布候选路径。
+    if (recovery_pending_) {
+        request_replan("recovery_required", "SCAN requested recovery route; replanning");
+        return ExecState::failed;
+    }
+    // 周期性硬重规划：距上次发布满 replan_period 就从当前位姿重新规划并发新路径。
+    if (replan_period_ > 0.0 && monotonic() - last_publish_stamp_ >= replan_period_) {
+        request_replan("periodic_replan", "Periodic replan interval reached");
+        return ExecState::failed;
     }
     if (is_stuck()) {
         request_replan("stuck", "Robot pose is not progressing; replanning");

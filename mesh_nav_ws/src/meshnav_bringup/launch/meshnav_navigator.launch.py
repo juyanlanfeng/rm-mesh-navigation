@@ -74,12 +74,13 @@ def _rviz_file(source, global_frame, robot_frame, navigator, view):
                 elif name in ("/cloud", "/cloud_registered"):
                     _topic(display, "Topic", view["cloud_topic"])
             elif kind == "rviz_default_plugins/Path":
-                # 使用协调器全局路径的话题与 QoS。
+                # ReferencePath 信封 RViz 原生 Path 插件无法解析；显示调试话题（纯 nav_msgs/Path）。
+                display["Enabled"] = True
                 topic = display.get("Topic")
                 if not isinstance(topic, dict):
                     display["Topic"] = {}
                     topic = display["Topic"]
-                topic["Value"] = view["path_topic"]
+                topic["Value"] = view.get("path_view_topic", "/meshnav_navigator/global_path_view")
                 topic["Depth"] = 10
                 topic["Durability Policy"] = "Volatile"
                 topic["History Policy"] = "Keep Last"

@@ -13,6 +13,8 @@
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "scan_planner_msgs/msg/recovery_status.hpp"
+#include "scan_planner_msgs/msg/reference_path.hpp"
 #include "tf2_ros/buffer.hpp"
 #include "tf2_ros/transform_listener.hpp"
 #include "std_msgs/msg/string.hpp"
@@ -25,6 +27,8 @@ class MbfGateway {
 public:
     using Pose = geometry_msgs::msg::PoseStamped;
     using Path = nav_msgs::msg::Path;
+    using ReferencePath = scan_planner_msgs::msg::ReferencePath;
+    using RecoveryStatus = scan_planner_msgs::msg::RecoveryStatus;
     using GetPath = mbf_msgs::action::GetPath;
     using CheckPath = mbf_msgs::srv::CheckPath;
 
@@ -88,6 +92,8 @@ private:
     void publish_status(const std::string & state, const Json & fields = Json::object());
     void stop(const std::string & state, const Json & fields = Json::object());
     void new_goal(const Pose & pose);
+    void on_recovery_status(const RecoveryStatus::SharedPtr msg);
+    void persist_mission_id();
     void begin_replan(std::uint8_t state, std::uint32_t segment);
     void request_replan(const std::string & error, const std::string & message);
     bool busy() const;
@@ -102,12 +108,14 @@ private:
     std::string planner_name_;
     std::string goal_topic_;
     std::string path_topic_;
+    std::string recovery_topic_;
     std::string global_frame_{"map"};
     std::string robot_frame_{"base_footprint"};
     double planner_frequency_{2.0};
     double xy_goal_tolerance_{0.5};
     double stuck_timeout_{10.0};
     double stuck_distance_{0.15};
+    double replan_period_{0.0};
     double pose_timeout_{2.0};
     double path_progress_window_{2.0};
     double action_timeout_{15.0};
@@ -119,9 +127,11 @@ private:
     std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
     rclcpp_action::Client<GetPath>::SharedPtr planner_;
     rclcpp::Client<CheckPath>::SharedPtr path_checker_;
-    rclcpp::Publisher<Path>::SharedPtr path_publisher_;
+    rclcpp::Publisher<ReferencePath>::SharedPtr path_publisher_;
+    rclcpp::Publisher<Path>::SharedPtr path_view_publisher_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_;
     rclcpp::Subscription<Pose>::SharedPtr goal_subscription_;
+    rclcpp::Subscription<RecoveryStatus>::SharedPtr recovery_subscription_;
     rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr cancel_service_;
 
     std::optional<Pose> target_;
@@ -134,6 +144,7 @@ private:
     bool has_planned_goal_{false};
     double pose_deadline_{0.0};
     double last_plan_ros_{0.0};
+    double last_publish_stamp_{0.0};
     double last_plan_cost_{0.0};
     double request_started_{0.0};
     std::size_t path_progress_{0};
@@ -147,6 +158,10 @@ private:
     std::optional<double> stop_started_;
     std::optional<double> replan_deadline_;
     std::string stop_state_;
+    bool recovery_pending_{false};
+    std::uint64_t recovery_id_{0};
+    std::uint64_t mission_id_{0};
+    std::string mission_serial_file_;
 
     std::optional<PlanRecord> plan_;
     std::optional<PlanState> plan_report_;
