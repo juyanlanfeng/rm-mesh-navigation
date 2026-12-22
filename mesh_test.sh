@@ -1,28 +1,3 @@
-#!/usr/bin/env bash
-# MeshNav 实车一键启动：传感器/LIO/重定位/TF/点云 + PCL + MeshNav
-#
-# 用法：
-#   ./mesh_test.sh                     # 默认在机器人上启动 RViz
-#   START_RVIZ=false ./mesh_test.sh    # 关闭导航 RViz
-#   SENSOR_WS=../26_Sentry ./mesh_test.sh  # 相对路径从本脚本所在目录算起
-#
-# 顺序：
-#   1 Livox 驱动
-#   2 FAST-LIVO2
-#   3 registration（mesh_nav_ws，新地图）
-#   4 hnurm_uart
-#   5 tf_transformer
-#   6 hnurm_bringup test.launch.py（地面分割/pointcloud_to_laserscan/滤波）
-#   7 PCL 背景差分
-#   8 MeshNav（等 registration 进入 TRACKING 后再启动）
-#
-# 注意：
-# - 传感器/LIO/UART/TF 默认来自仓库旁的 26_Sentry。
-# - registration/PCL/MeshNav 默认来自仓库内的 mesh_nav_ws。地图和缓存相对该工作空间。
-# - PCL 首次加载 1,216,145 点背景并建树需要一点时间；
-#   以日志 "Loaded background point cloud" 为准，之后再看 /dynamic_obstacles。
-# - 每个终端都 source 各自工作空间的 install/setup.bash，不能混用。
-
 set -eu
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -67,7 +42,7 @@ echo "== 1/8 Livox 驱动"
 launch_term "$SENSOR_WS" livox livox_ros_driver2 msg_MID360_launch.py
 sleep 4
 
-echo "== 2/8 FAST-LIVO2"
+echo "== 2/8 SUPER_LIO"
 launch_term "$SENSOR_WS" super_lio super_lio Livox_mid360.py
 sleep 4
 
