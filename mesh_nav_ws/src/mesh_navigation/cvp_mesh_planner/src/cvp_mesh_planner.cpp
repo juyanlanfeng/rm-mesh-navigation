@@ -39,6 +39,10 @@
 #include <lvr2/util/Meap.hpp>
 
 #include <chrono>
+#include <algorithm>
+#include <sstream>
+#include <optional>
+#include <iterator>
 #include <mesh_map/util.h>
 #include <pluginlib/class_list_macros.hpp>
 
@@ -65,6 +69,12 @@ uint32_t CVPMeshPlanner::makePlan(const geometry_msgs::msg::PoseStamped& start,
                             std::vector<geometry_msgs::msg::PoseStamped>& plan, double& cost,
                             std::string& message)
 {
+  plan.clear();
+  cost = 0;
+  message.clear();
+  nav_msgs::msg::Path path_msg;
+  path_msg.header.frame_id = mesh_map_->mapFrame();
+
   // This planner requires start and goal pose to be in map frame
   geometry_msgs::msg::PoseStamped start_in_map, goal_in_map;
 
@@ -76,13 +86,15 @@ uint32_t CVPMeshPlanner::makePlan(const geometry_msgs::msg::PoseStamped& start,
     RCLCPP_ERROR_STREAM(
       node_->get_logger(), name_ <<
         ": Could not transform start or goal pose to map frame '" << map_frame_ << "': " << ex.what());
+    message = ex.what();
+    path_msg.header.stamp = node_->now();
+    path_pub_->publish(path_msg);
     return mbf_msgs::action::GetPath::Result::TF_ERROR;
   }
 
   mesh_map::Vector start_vec = mesh_map::toVector(start_in_map.pose.position);
   mesh_map::Vector goal_vec = mesh_map::toVector(goal_in_map.pose.position);
 
-  const auto mesh = mesh_map_->mesh();
   std::list<std::pair<mesh_map::Vector, lvr2::FaceHandle>> path;
 
   RCLCPP_DEBUG_STREAM(node_->get_logger(), "start wave front propagation.");
@@ -90,16 +102,21 @@ uint32_t CVPMeshPlanner::makePlan(const geometry_msgs::msg::PoseStamped& start,
 
   RCLCPP_DEBUG_STREAM(node_->get_logger(), "finished wave front propagation.");
 
-  path.reverse();
-
-  std_msgs::msg::Header header;
+  auto& header = path_msg.header;
   header.stamp = node_->now();
-  header.frame_id = mesh_map_->mapFrame();
-
-  cost = 0;
-  float dir_length;
-  if (!cancel_planning_ && !path.empty())
+  using Result = mbf_msgs::action::GetPath::Result;
+  if (outcome != Result::SUCCESS || cancel_planning_ || path.empty())
   {
+    // Clear the transient-local RViz path. Never connect a partial trace to the goal.
+    path_pub_->publish(path_msg);
+    if (outcome != Result::SUCCESS)
+      return outcome;
+    return cancel_planning_ ? Result::CANCELED : Result::NO_PATH_FOUND;
+  }
+
+  path.reverse();
+  {
+    float dir_length;
     mesh_map::Vector vec = path.front().first;
     lvr2::FaceHandle fH = path.front().second;
     path.pop_front();
@@ -109,6 +126,8 @@ uint32_t CVPMeshPlanner::makePlan(const geometry_msgs::msg::PoseStamped& start,
     {
       geometry_msgs::msg::PoseStamped pose;
       pose.header = header;
+      if (vec.distance2(next.first) < 1e-12f)
+        continue;  // coincident endpoints have no direction to normalize
       pose.pose = mesh_map::calculatePoseFromPosition(vec, next.first, face_normals[fH], dir_length);
       cost += dir_length;
       vec = next.first;
@@ -119,13 +138,14 @@ uint32_t CVPMeshPlanner::makePlan(const geometry_msgs::msg::PoseStamped& start,
     // Add the goal pose with correct orientation to the plan
     geometry_msgs::msg::PoseStamped pose;
     pose.header = header;
-    pose.pose = goal_in_map.pose;
+    pose.pose.orientation = goal_in_map.pose.orientation;
+    pose.pose.position.x = vec.x;
+    pose.pose.position.y = vec.y;
+    pose.pose.position.z = vec.z;
     plan.push_back(pose);
   }
 
-  nav_msgs::msg::Path path_msg;
   path_msg.poses = plan;
-  path_msg.header = header;
 
   path_pub_->publish(path_msg);
   mesh_map_->publishVertexCosts(potential_, "Potential", header.stamp);
@@ -666,31 +686,36 @@ uint32_t CVPMeshPlanner::waveFrontPropagation(const mesh_map::Vector& original_s
   mesh_map_->publishDebugPoint(original_start, mesh_map::color(0, 1, 0), "start_point");
   mesh_map_->publishDebugPoint(original_goal, mesh_map::color(0, 0, 1), "goal_point");
 
-  mesh_map::Vector start = original_start;
-  mesh_map::Vector goal = original_goal;
-
-  // Find the containing faces of start and goal
-  const lvr2::OptionalFaceHandle start_opt = mesh_map_->getContainingFace(start, 0.4);
-  const lvr2::OptionalFaceHandle goal_opt = mesh_map_->getContainingFace(goal, 0.4);
-
   const auto t_initialization_start = std::chrono::steady_clock::now();
-
-  // reset cancel planning
   cancel_planning_ = false;
 
-  if (!start_opt) {
-    message = "Could not find a face close enough to the given start pose";
-    RCLCPP_WARN_STREAM(node_->get_logger(), "waveFrontPropagation(): " << message);
-    return mbf_msgs::action::GetPath::Result::INVALID_START;
+  // The wave is seeded at the requested target. Its internal "goal" is the robot.
+  // Use each closest point and its face from the same query, including on shared edges.
+  const auto surface = mesh_map_->closestPointQueryInterface();
+  const auto project = [&](const mesh_map::Vector& raw, float limit)
+      -> std::optional<lvr2::ClosestSurfacePointQueryResult> {
+    const lvr2::Vector3f query(raw.x, raw.y, raw.z);
+    if (!surface || !query.allFinite())
+      return std::nullopt;
+    auto hit = surface->getClosestPoint(query);
+    if (!hit || !hit->point.allFinite() || (hit->point - query).norm() > limit)
+      return std::nullopt;
+    return hit;
+  };
+  const auto robot = project(original_goal, 0.4f);
+  const auto target = project(original_start, 0.4f);
+  if (!robot || !target)
+  {
+    message = !robot ? "Cannot project robot start onto mesh within 0.4 m"
+                     : "Cannot project navigation goal onto mesh within 0.4 m";
+    RCLCPP_WARN_STREAM(node_->get_logger(), message);
+    return !robot ? mbf_msgs::action::GetPath::Result::INVALID_START
+                  : mbf_msgs::action::GetPath::Result::INVALID_GOAL;
   }
-  if (!goal_opt) {
-    message = "Could not find a face close enough to the given goal pose";
-    RCLCPP_WARN_STREAM(node_->get_logger(), "waveFrontPropagation(): " << message);
-    return mbf_msgs::action::GetPath::Result::INVALID_GOAL;
-  }
-
-  const auto& start_face = start_opt.unwrap();
-  const auto& goal_face = goal_opt.unwrap();
+  const auto start_face = target->face;
+  const auto goal_face = robot->face;
+  const mesh_map::Vector start = target->point;
+  const mesh_map::Vector goal = robot->point;
 
   mesh_map_->publishDebugFace(start_face, mesh_map::color(0, 0, 1), "start_face");
   mesh_map_->publishDebugFace(goal_face, mesh_map::color(0, 1, 0), "goal_face");
@@ -909,8 +934,7 @@ uint32_t CVPMeshPlanner::waveFrontPropagation(const mesh_map::Vector& original_s
       break;
     }
   }
-  const bool path_found = !predecessor_for_at_least_one_goal_vertex_exists && goal_face != start_face;
-  if (path_found)
+  if (!predecessor_for_at_least_one_goal_vertex_exists && goal_face != start_face)
   {
     message = "Predecessor of the goal is not set! No path found!";
     RCLCPP_WARN_STREAM(node_->get_logger(), message);
@@ -923,23 +947,54 @@ uint32_t CVPMeshPlanner::waveFrontPropagation(const mesh_map::Vector& original_s
   mesh_map::Vector current_pos = goal;
   path.push_front(std::pair<mesh_map::Vector, lvr2::FaceHandle>(current_pos, current_face));
 
-  // move from the goal position towards the start position
-  while (current_pos.distance2(start) > config_.step_width && !cancel_planning_)
+  const double step = config_.step_width;
+  if (!std::isfinite(step) || step <= 0)
   {
-    // move current pos ahead on the surface following the vector field,
-    // updates the current face if necessary
+    message = "Invalid mesh planner step width";
+    return mbf_msgs::action::GetPath::Result::NO_PATH_FOUND;
+  }
+
+  // At a crease, the orthogonal projection can fall outside both triangles.
+  // Retry only across a shared edge, never on a disconnected surface or a blocked face.
+  const auto recover = [&]() {
+    const auto hit = project(current_pos, std::min(0.025, step * 0.25));
+    if (!hit)
+      return false;
+    const auto previous = mesh->getVerticesOfFace(current_face);
+    int shared = 0;
+    for (auto v : mesh->getVerticesOfFace(hit->face))
+    {
+      if (invalid[v] || !std::isfinite(costs[v]) || costs[v] >= config_.cost_limit)
+        return false;
+      if (std::find(previous.begin(), previous.end(), v) != previous.end())
+        ++shared;
+    }
+    if (shared < 2)
+      return false;
+    current_face = hit->face;
+    current_pos = hit->point;
+    path.front() = {current_pos, current_face};
+    return mesh_map_->meshAhead(current_pos, current_face, step);
+  };
+
+  while (current_pos.distance2(start) > step * step && !cancel_planning_)
+  {
     try
     {
-      if (mesh_map_->meshAhead(current_pos, current_face, config_.step_width))
+      const bool advanced = mesh_map_->meshAhead(current_pos, current_face, step) || recover();
+      if (!advanced || !std::isfinite(current_pos.distance2(start)) ||
+          (path.size() >= 2 && current_pos.distance2(std::next(path.begin())->first) < 1e-10f))
       {
-        path.push_front(std::pair<mesh_map::Vector, lvr2::FaceHandle>(current_pos, current_face));
-      }
-      else
-      {
-        message = "Could not find a valid path, while back-tracking from the goal";
+        std::ostringstream error;
+        error << "Mesh backtracking failed after " << path.size() - 1 << " steps at ("
+              << current_pos.x << ", " << current_pos.y << ", " << current_pos.z
+              << "), face " << current_face.idx() << ", robot projection distance "
+              << goal.distance(original_goal) << " m";
+        message = error.str();
         RCLCPP_WARN_STREAM(node_->get_logger(), message);
         return mbf_msgs::action::GetPath::Result::NO_PATH_FOUND;
       }
+      path.emplace_front(current_pos, current_face);
     }
     catch (lvr2::PanicException exception)
     {
